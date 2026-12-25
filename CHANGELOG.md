@@ -30,6 +30,8 @@ can be. Read "Changed" before upgrading.
   `transformMapEntry`.
 - Lists and maps can be indexed with a whole-number double, and maps with an int or
   uint whichever the key is.
+- `timeout` and `max_iterations` arguments for `evaluate()` and `Program.execute()`,
+  which stop an expression whose macros run for too long.
 - Functions whose names have several parts, such as `a.b.f`, can be called.
 
 ### Performance

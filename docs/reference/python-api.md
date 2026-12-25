@@ -71,18 +71,24 @@ assert result2 == False  # → False (50 > 100)
 
 #### Methods
 
-##### execute(context=None) -> Any
+##### execute(context=None, *, timeout=None, max_iterations=None) -> Any
 
 Execute the compiled program with the given context.
 
 **Parameters:**
 - `context`: Optional evaluation context (dict or Context object)
+- `timeout`: Longest time to evaluate for, in seconds
+- `max_iterations`: Most macro iterations to run, over the whole expression
+
+See [Untrusted expressions](../how-to-guides/error-handling.md#untrusted-expressions)
+for what the limits cover.
 
 **Returns:**
 - The result of the expression evaluation
 
 **Raises:**
-- `RuntimeError`: If a variable or function is undefined, or a custom function raises
+- `RuntimeError`: If a variable or function is undefined, a custom function raises, or `max_iterations` is reached
+- `TimeoutError`: If `timeout` is reached
 - `TypeError`: If there's a type mismatch during execution
 - `KeyError`, `IndexError`: If a field, map key or list index does not exist
 - `OverflowError`, `ZeroDivisionError`: If integer arithmetic fails

@@ -64,8 +64,18 @@ class Program:
         """The original CEL source this program was compiled from."""
         ...
 
-    def execute(self, context: Optional[Union[Dict[str, Any], Context]] = None) -> Any:
-        """Execute the compiled program with an optional context."""
+    def execute(
+        self,
+        context: Optional[Union[Dict[str, Any], Context]] = None,
+        *,
+        timeout: Optional[float] = None,
+        max_iterations: Optional[int] = None,
+    ) -> Any:
+        """Execute the compiled program with an optional context.
+
+        ``timeout`` is in seconds and raises TimeoutError. ``max_iterations`` bounds
+        the macro iterations of the whole expression and raises RuntimeError.
+        """
         ...
 
     def variables(self) -> list[str]:
@@ -108,6 +118,9 @@ class OptionalValue:
 def evaluate(
     src: str,
     evaluation_context: Optional[Union[Dict[str, Any], Context]] = None,
+    *,
+    timeout: Optional[float] = None,
+    max_iterations: Optional[int] = None,
 ) -> Any:
     """
     Evaluate a CEL expression.
@@ -115,6 +128,9 @@ def evaluate(
     Args:
         src: The CEL expression to evaluate
         evaluation_context: Optional context with variables and functions
+        timeout: Longest time to evaluate for, in seconds. Raises TimeoutError
+        max_iterations: Most macro iterations to run, over the whole expression.
+            Raises RuntimeError
 
     Returns:
         The result of evaluating the expression
