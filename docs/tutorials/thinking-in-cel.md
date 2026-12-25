@@ -43,8 +43,8 @@ assert result == True  # → True (adult verified user)
 
 - **Guaranteed termination**: Every CEL expression will finish executing
 - **No side effects**: Expressions can't modify data or call external services
-- **Predictable resource usage**: No infinite loops or recursive calls
-- **Safe for untrusted input**: Users can write expressions without security risks
+- **No unbounded recursion**: No infinite loops or recursive calls, and nesting is limited
+- **Suited to untrusted input**: Expressions can't reach anything you don't pass in, but [limit their size and running time](../how-to-guides/error-handling.md#untrusted-expressions)
 
 **💡 Takeaway: CEL's limitations are security features — expressions always terminate safely.**
 

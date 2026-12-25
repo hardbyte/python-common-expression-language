@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-25
+
+### Changed
+
+- Each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]` now counts
+  towards the parser's nesting limit of 96, so longer chains raise `ValueError`.
+  Join long strings with a function or a list instead. Chains of `&&` and `||`
+  are not affected.
+
 ## [0.10.1] - 2026-12-25
 
 ### Changed

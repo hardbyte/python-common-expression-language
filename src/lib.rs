@@ -260,8 +260,9 @@ fn compile(expression: String) -> PyResult<PyProgram> {
 
 /// Parses `expression`, turning both parse errors and parser panics into
 /// `ValueError` so callers can rely on one exception type for a bad expression.
+/// Errors are rendered inside `catch_unwind` too.
 fn compile_program(expression: &str) -> PyResult<Program> {
-    panic::catch_unwind(|| Program::compile(expression))
+    panic::catch_unwind(|| Program::compile(expression).map_err(|e| e.to_string()))
         .map_err(|_| {
             warn!("CEL parser panic for expression: '{}'", expression);
             PyValueError::new_err(format!(

@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "cel"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "cel 0.14.5",
  "chrono",
@@ -127,8 +127,6 @@ dependencies = [
 [[package]]
 name = "cel"
 version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ae7daebcd4d032c9a5288790c2facde6fab3f9a9ff8d5028765e8b48a36eeb2"
 dependencies = [
  "antlr4rust",
  "base64",

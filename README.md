@@ -126,7 +126,7 @@ access_granted = evaluate(policy, context)  # True
 - ✅ **Extended Standard Library**: Optional `strings`, `math`, `sets`, `encoders` and `lists` extensions that mirror [cel-go](https://github.com/google/cel-go) (see `cel.stdlib`)
 - ✅ **Static Analysis**: Inspect the variables and functions an expression references before running it (`Program.references()`)
 - ✅ **CLI Tools**: Interactive REPL and batch processing capabilities
-- ✅ **Safety First**: Non-Turing complete, safe for untrusted expressions
+- ✅ **Safety First**: Non-Turing complete, no side effects, bounded nesting ([running untrusted expressions](https://python-common-expression-language.readthedocs.io/en/latest/how-to-guides/error-handling/#untrusted-expressions))
 
 ### Expression introspection
 
