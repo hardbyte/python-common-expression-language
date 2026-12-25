@@ -4,11 +4,18 @@ CEL evaluation surfaces failures as Python exceptions. This guide covers the exc
 
 ## Exception types
 
-| Exception      | When it's raised                                                          |
-|----------------|---------------------------------------------------------------------------|
-| `ValueError`   | Parse / compile errors, including malformed syntax and empty expressions. |
-| `RuntimeError` | Undefined variables, undefined functions, custom-function failures.       |
-| `TypeError`    | Type mismatches — incompatible operands, no matching overload, etc.       |
+| Exception           | When it's raised                                                              |
+|---------------------|-------------------------------------------------------------------------------|
+| `ValueError`        | Parse / compile errors, including malformed syntax and empty expressions. Also a value CEL can't represent, and a map literal that repeats a key. |
+| `RuntimeError`      | Undefined variables, undefined functions, custom-function failures, and arguments a built-in can't convert, as in `int("abc")`. |
+| `TypeError`         | Type mismatches — incompatible operands, no matching overload, etc.           |
+| `KeyError`          | A field or map key that does not exist.                                       |
+| `IndexError`        | A list index out of range.                                                    |
+| `OverflowError`     | Integer arithmetic outside 64 bits.                                           |
+| `ZeroDivisionError` | Integer division or modulo by zero.                                           |
+
+`KeyError` and `IndexError` are both `LookupError`, and `OverflowError` and
+`ZeroDivisionError` are both `ArithmeticError`.
 
 ### `ValueError` — parse and compile errors
 
@@ -48,15 +55,36 @@ except RuntimeError as e:
 try:
     evaluate("1 + 2u")  # mixed signed/unsigned int
 except TypeError as e:
-    assert "overload" in str(e).lower() or "signed and unsigned" in str(e)
+    assert "signed and unsigned" in str(e)
 
 try:
     evaluate('"hello" && true')  # non-bool in a logical op
 except TypeError as e:
+    # The message names the operator and the types it was given
     assert "No such overload" in str(e)
+    assert "(string, bool)" in str(e)
 ```
 
 CEL has no implicit numeric coercion: `int + double`, `int + uint`, and similar combinations all raise `TypeError`. Use `int(x)`, `uint(x)`, or `double(x)` to convert explicitly.
+
+### `KeyError`, `IndexError` and arithmetic errors
+
+```python
+import pytest
+from cel import evaluate
+
+with pytest.raises(KeyError):
+    evaluate("user.age", {"user": {}})
+
+with pytest.raises(IndexError):
+    evaluate("[1, 2][5]")
+
+with pytest.raises(OverflowError):
+    evaluate("9223372036854775807 + 1")
+
+with pytest.raises(ZeroDivisionError):
+    evaluate("1 / 0")
+```
 
 ## Safe evaluation wrapper
 
@@ -69,6 +97,8 @@ import logging
 
 log = logging.getLogger(__name__)
 
+CEL_ERRORS = (ValueError, RuntimeError, TypeError, LookupError, ArithmeticError)
+
 
 def safe_evaluate(
     expression: str,
@@ -77,7 +107,7 @@ def safe_evaluate(
     """Evaluate a CEL expression, returning None on any failure."""
     try:
         return evaluate(expression, context)
-    except (ValueError, RuntimeError, TypeError) as e:
+    except CEL_ERRORS as e:
         log.warning("CEL evaluation failed: %s (expr=%r)", e, expression)
         return None
 
@@ -87,6 +117,7 @@ assert safe_evaluate("user.age >= 18", {"user": {"age": 25}}) is True
 assert safe_evaluate("1 + + 2") is None             # parse error
 assert safe_evaluate("missing", {}) is None         # undefined variable
 assert safe_evaluate("1 + 'oops'") is None          # type error
+assert safe_evaluate("user.age", {"user": {}}) is None  # missing field
 ```
 
 ## Untrusted expressions
@@ -127,6 +158,13 @@ result = evaluate(
     {"config": {}},
 )
 assert result == 30
+
+# The same with an optional value, which also covers missing parents
+result = evaluate(
+    'config.?http.?timeout.orValue(30)',
+    {"config": {}},
+)
+assert result == 30
 ```
 
 ## Pre-compilation for performance
@@ -141,7 +179,7 @@ program = compile("user.age >= 18")
 # Then on each call:
 try:
     allowed = program.execute({"user": {"age": 25}})
-except (RuntimeError, TypeError) as e:
+except CEL_ERRORS as e:
     log.warning("Policy evaluation failed: %s", e)
     allowed = False
 

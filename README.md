@@ -52,6 +52,9 @@ result = evaluate(
         "permissions": ["read", "write", "delete"]
     }
 )  # True
+
+# Default for a missing field
+result = evaluate('user.?email.orValue("none")', {"user": {}})  # "none"
 ```
 
 ### Command Line Interface
@@ -61,7 +64,7 @@ result = evaluate(
 cel '1 + 2'  # 3
 
 # With context
-cel 'age >= 18' --context '{"age": 25}'  # true
+cel 'age >= 18' --context '{"age": 25}'  # True
 
 # Interactive REPL
 cel --interactive
@@ -92,7 +95,7 @@ def calculate_discount(price, rate):
 
 context = Context()
 context.add_function("calculate_discount", calculate_discount)
-context.add_variable("price", 100)
+context.add_variable("price", 100.0)
 
 result = evaluate("price - calculate_discount(price, 0.1)", context)  # 90.0
 ```
@@ -122,6 +125,7 @@ access_granted = evaluate(policy, context)  # True
 
 - ✅ **Fast Evaluation**: Microsecond-level expression evaluation via Rust
 - ✅ **Rich Type System**: Integers, floats, strings, lists, maps, timestamps, durations, bytes, optionals
+- ✅ **Current CEL Syntax**: Optional access (`user.?email.orValue("none")`), `cel.bind()` and two-variable macros such as `items.transformList(i, v, ...)`
 - ✅ **Python Integration**: Seamless type conversion and custom function support (callable as `f(x)` or `x.f()`)
 - ✅ **Extended Standard Library**: Optional `strings`, `math`, `sets`, `encoders` and `lists` extensions that mirror [cel-go](https://github.com/google/cel-go) (see `cel.stdlib`)
 - ✅ **Static Analysis**: Inspect the variables and functions an expression references before running it (`Program.references()`)
@@ -192,8 +196,8 @@ uv run pytest
 # Run with coverage
 uv run pytest --cov=cel
 
-# Test all documentation examples (embedded code + standalone files)
-uv run --group docs pytest tests/test_docs.py -v
+# Test the Python examples in docs/
+uv run pytest tests/test_docs.py -v
 ```
 
 ### Building from Source

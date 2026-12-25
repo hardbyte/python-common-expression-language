@@ -133,6 +133,26 @@ assert authorize(
 ) is False
 ```
 
+## Deny on error
+
+A policy raises an exception if it reads a field that isn't there, so decide what that
+means. For access control, a failed evaluation should deny:
+
+```python
+from cel import evaluate
+
+def is_allowed(policy, context):
+    try:
+        return evaluate(policy, context) is True
+    except (ValueError, RuntimeError, TypeError, LookupError, ArithmeticError):
+        return False
+
+assert is_allowed('user.role == "admin"', {"user": {"role": "admin"}}) is True
+assert is_allowed('user.role == "admin"', {"user": {}}) is False
+```
+
+Comparing with `True` also rejects a policy that returns something other than a boolean.
+
 ## Pre-compile hot-path policies
 
 If you evaluate the same policy many times per request, compile it once at startup:
@@ -160,7 +180,7 @@ assert allowed is True
 
 - **Readable.** Non-engineer stakeholders can audit the rules.
 - **Testable.** Each clause is a pure expression; test it the same way you'd test a function.
-- **Safe.** No loops, no side effects, no `eval()`. The expression can't break out of the sandbox.
+- **Safe.** No side effects and no `eval()`. An expression sees only what you pass in. If other people write the policies, also [limit their size and running time](error-handling.md#untrusted-expressions).
 - **Versioned cleanly.** Policy text fits in a Git diff or a config row.
 
 ## Related topics

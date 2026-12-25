@@ -22,8 +22,15 @@ can be. Read "Changed" before upgrading.
 - New built-ins from the `cel` crate: `bool()`, `string(bool)`, `int(timestamp)`,
   `timestamp(int)`, `matches(string, pattern)` as a function, and an optional time
   zone argument for timestamp accessors, as in `t.getHours("Australia/Sydney")`.
+- Optional access with `.?` and `[?...]`, as in `user.?email.orValue("none")`, optional
+  entries in list and map literals, and the `optMap` and `optFlatMap` macros.
+- `cel.bind(name, value, expression)`, which names a value inside an expression.
+- Macros with two variables, for the index and value of a list or the key and value of
+  a map: `all`, `exists`, `existsOne`, `transformList`, `transformMap` and
+  `transformMapEntry`.
 - Lists and maps can be indexed with a whole-number double, and maps with an int or
   uint whichever the key is.
+- Functions whose names have several parts, such as `a.b.f`, can be called.
 
 ### Performance
 
@@ -51,7 +58,9 @@ can be. Read "Changed" before upgrading.
   build a context before sharing it, or guard mutation with a lock.
 - `size()` of a string counts characters, not UTF-8 bytes: `size("é")` is 1.
 - `string()` of a duration gives seconds (`"5400s"`, was `"1h30m0s"`), and of a
-  timestamp ends in `Z` (was `+00:00`).
+  timestamp gives UTC ending in `Z` (was the original offset, such as `+00:00`).
+- `string()` of bytes that are not valid UTF-8 raises `RuntimeError`. It used to
+  return replacement characters.
 - A map literal that repeats a key raises `ValueError`. The last value used to win.
 - `Program.variables()` and `references()` leave out the variables that macros such
   as `map` and `filter` bind.
@@ -59,7 +68,15 @@ can be. Read "Changed" before upgrading.
   many built-ins it was `RuntimeError`, saying the function was undefined.
 - `TypeError` messages for mixed-type arithmetic name the operator and both types,
   and for a non-boolean `? :` condition name the type found.
+- "No such overload" messages name the function and the argument types.
 - Ordering comparisons with NaN are false instead of raising `TypeError`.
+- `all` and `exists` ignore an error from one element if another element decides the
+  result, as the CEL specification requires.
+- Negating the smallest integer raises `OverflowError`.
+- Durations can be up to about 10,000 years long, and longer ones raise `RuntimeError`.
+- A context variable whose name contains dots, such as `"a.b"`, is used for the
+  expression `a.b` before the field `b` of `a`.
+- An `OptionalValue` in the context stays one when an expression puts it in a list.
 
 ### Fixed
 
@@ -68,6 +85,10 @@ can be. Read "Changed" before upgrading.
   object or a dict`. It now waits for the mutation to finish.
 - Loading the extension module a second time in one process (from a
   sub-interpreter, for instance) no longer panics.
+- Documentation: the CLI pages described options, exit codes and configuration that do
+  not exist, and the language guide listed functions that are not available. The dynamic
+  filter example now checks field names, which user input could use to get around the
+  security filter.
 
 ### Updated
 

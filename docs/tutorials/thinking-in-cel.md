@@ -15,7 +15,7 @@ Before diving deeper into CEL, let's step back and understand what makes CEL fun
 - **Complex multi-step workflows** with branching logic
 - **I/O operations** (file access, network calls, database queries)
 - **Stateful operations** that need to remember previous results
-- **Performance-critical** tight loops (use native code instead)
+- **Heavy computation** over large collections (use native code instead)
 
 > **🔒 Security Advantage:** CEL expressions can be safely stored in databases or edited by non-developers without code-execution risks. No `eval()` dangers.
 
@@ -80,7 +80,7 @@ This declarative nature makes CEL expressions:
 
 ### Idempotent and Deterministic
 
-CEL expressions always return the same result given the same input.
+CEL expressions always return the same result given the same input, provided that any Python functions you register do too.
 
 ```python
 from cel import evaluate
@@ -307,7 +307,7 @@ assert result == True  # → True (works but unreadable)
 |--------------------------------|----------------------------------|
 | `o.t > 1e2 && c.lt == 'g'` | `order.total > 100 && customer.loyalty_tier == 'gold'` |
 | `u.r in ['a','m'] && p.c < 5` | `user.role in ['admin','manager'] && project.complexity < 5` |
-| `d.ts > now() - 86400` | `document.timestamp > now() - duration('24h')` |
+| `d.ts > n - duration('86400s')` | `document.timestamp > now - duration('24h')` |
 
 **Why readable names matter:**
 - Business users can review and suggest changes
@@ -358,7 +358,7 @@ for name, policy, context, expected in test_cases:
     assert result == expected  # → Results match expected access decisions
 ```
 
-**💡 Takeaway: Test edge cases and failure scenarios — expressions fail silently.**
+**💡 Takeaway: Test edge cases and failure scenarios — a missing field or a wrong type raises only when that part of the expression runs.**
 
 ### 4. Use Type-Safe Patterns
 
@@ -371,6 +371,7 @@ from cel import evaluate
 safety_examples = [
     ("Complete profile", 'has(user.profile) && user.profile.verified', {"user": {"profile": {"verified": True}}}, True),    # → True (profile exists and verified)
     ("Missing profile", 'has(user.profile) && user.profile.verified', {"user": {}}, False),    # → False (no profile, safe fallback)
+    ("Optional value", 'user.?profile.?verified.orValue(false)', {"user": {}}, False),    # → False (no profile, default value)
     ("Fallback value", 'has(user.display_name) ? user.display_name : user.email', {"user": {"email": "test@example.com"}}, "test@example.com"),    # → "test@example.com" (fallback to email)
 ]
 
@@ -379,7 +380,7 @@ for name, expr, context, expected in safety_examples:
     assert result == expected  # → Results show safe handling of optional fields
 ```
 
-**💡 Takeaway: Always use `has()` for optional fields — prevent runtime errors.**
+**💡 Takeaway: Always use `has()` or `.?` for optional fields — prevent runtime errors.**
 
 ### 5. Document Your Context Schema
 

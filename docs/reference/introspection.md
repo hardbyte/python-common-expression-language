@@ -17,7 +17,7 @@ assert program.variables() == ["min_age", "roles", "user"]
 ```
 
 Only the *root* identifier of a field access is a variable — `user.age`
-references `user`, not `age`. Names bound by comprehension macros are
+references `user`, not `age`. Names bound by comprehension macros or `cel.bind()` are
 left out, because the context does not supply them:
 
 ```python

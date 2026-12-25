@@ -431,6 +431,11 @@ assert result == False
 result = evaluate('has(user.age) ? user.age >= 18 : false', safe_context)
 # → False (user.age doesn't exist, fallback to false)
 assert result == False
+
+# Or use optional access with a default value
+result = evaluate('user.?age.orValue(0) >= 18', safe_context)
+# → False (user.age doesn't exist, so 0 is compared)
+assert result == False
 ```
 
 ## Error Handling
@@ -456,6 +461,9 @@ def safe_evaluate(expression, context):
         return (False, None, f"Type error: {e}")
     except RuntimeError as e:
         return (False, None, f"Runtime error: {e}")
+    except (LookupError, ArithmeticError) as e:
+        # Missing field or key, index out of range, overflow, division by zero
+        return (False, None, f"{type(e).__name__}: {e}")
 
 # Examples demonstrating proper error handling patterns
 error_context = {"x": 10}
@@ -488,7 +496,7 @@ try:
     result = evaluate_with_context("x * 2", error_context)
     # → 20 (success case)
     assert result == 20
-except (ValueError, TypeError, RuntimeError) as e:
+except (ValueError, TypeError, RuntimeError, LookupError, ArithmeticError) as e:
     # Handle specific error types as needed
     print(f"Evaluation failed: {e}")
 ```
@@ -574,5 +582,3 @@ Congratulations! You've mastered the Context class and custom Python functions. 
 2. **For Business Applications:** Try [Business Logic & Data Transformation](../how-to-guides/business-logic-data-transformation.md) - Apply what you've learned to real business rules
 
 3. **For Advanced Usage:** Read [Extending CEL](extending-cel.md) - Learn advanced patterns and best practices
-
-You're now ready to handle thousands of policies in production systems!

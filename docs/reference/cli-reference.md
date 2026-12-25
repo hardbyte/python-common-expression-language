@@ -1,288 +1,122 @@
 # CLI Reference
 
-Complete reference for the `cel` command-line interface.
+Reference for the `cel` command-line tool. For worked examples, see
+[CLI Usage Recipes](../how-to-guides/cli-recipes.md).
 
 ## Synopsis
 
 ```bash
 cel [OPTIONS] [EXPRESSION]
-cel --interactive
-cel --help
-cel --version
 ```
 
-## Description
+With no options, `cel` evaluates one expression and prints the result. Every
+function in the [extended standard library](standard-library.md) is available without
+any setup.
 
-The `cel` command-line tool provides a convenient way to evaluate CEL expressions from the command line, in scripts, or interactively. It supports context loading, file processing, and various output formats.
+```bash
+cel '1 + 2'                       # 3
+cel '"hello world".substring(6)'  # world
+```
 
-## Standard Library Functions
+Quote the expression with single quotes, so that the shell leaves `"`, `$` and `!`
+alone. Put `--` before an expression that starts with a minus sign:
 
-The CLI automatically includes all standard library functions from `cel.stdlib`. These functions are available without any additional setup:
-
-### Available Functions
-
-- **`substring(str, start, end?)`** - Extract substring from a string
-  ```bash
-  cel 'substring("hello world", 0, 5)'  # → hello
-  cel 'substring("hello world", 6)'     # → world
-  ```
-
-**Note**: Use function syntax `substring("text", 0, 5)`, not method syntax `"text".substring(0, 5)`.
-
-For programmatic use (Python API), import and use `cel.stdlib.add_stdlib_to_context()` to add these functions to your context.
+```bash
+cel -- '-1 + 2'                   # 1
+```
 
 ## Options
 
-### Global Options
+| Option | Description |
+|--------|-------------|
+| `-c`, `--context TEXT` | Variables, as a JSON object |
+| `-f`, `--context-file PATH` | Load variables from a JSON file |
+| `--file PATH` | Evaluate the expressions in a file, one per line |
+| `-o`, `--output TEXT` | Output format: `auto` (default), `json`, `pretty` or `python` |
+| `-i`, `--interactive` | Start the interactive REPL |
+| `-t`, `--timing` | Print how long the evaluation took |
+| `-v`, `--verbose` | Print the timing, the expression and the type of the result |
+| `--version` | Print the version and exit |
+| `-h`, `--help` | Print help and exit |
 
-#### `--help`, `-h`
-Show help message and exit.
-
-```bash
-cel --help
-cel -h
-```
-
-#### `--version`, `-v`  
-Show version information and exit.
-
-```bash
-cel --version
-cel -v
-```
-
-#### `--verbose`
-Enable verbose output for debugging.
+### Context
 
 ```bash
-cel --verbose 'complex.expression' --context '{"complex": "data"}'
-```
-
-#### `--debug`
-Enable debug mode with detailed error information.
-
-```bash
-cel --debug 'user.role == "admin"' --context-file user.json
-```
-
-### Context Options
-
-#### `--context`, `-c`
-Provide context as inline JSON string.
-
-```bash
-cel 'name + " is " + string(age)' --context '{"name": "Alice", "age": 30}'
-cel 'user.role == "admin"' -c '{"user": {"role": "admin"}}'
-```
-
-**Format**: Valid JSON object
-**Example**: `'{"key": "value", "number": 42, "list": [1, 2, 3]}'`
-
-#### `--context-file`, `-f`
-Load context from JSON file.
-
-```bash
+cel 'age >= 21' --context '{"age": 25}'
 cel 'user.role == "admin"' --context-file user.json
-cel 'config.valid' -f config.json
 ```
 
-**Format**: Path to valid JSON file
-**Special values**: 
-- `/dev/stdin` - Read from standard input
-- `-` - Read from standard input (shorthand)
-
-### Interactive Mode
-
-#### `--interactive`, `-i`
-Launch interactive REPL mode.
+If both are given, values in the file replace values of the same name in
+`--context`. To read the context from standard input, use `/dev/stdin` as the file:
 
 ```bash
-cel --interactive
-cel -i
+echo '{"age": 25}' | cel 'age >= 21' --context-file /dev/stdin
 ```
 
-In interactive mode, you can:
-- Enter expressions directly
-- Use built-in commands (`help`, `context`, etc.)
-- Load context from files
-- View command history
+### Expression files
 
-### Output Options
-
-#### `--format`
-Specify output format.
+`--file` reads one expression per line and skips blank lines and lines that start
+with `#`. All of them are evaluated against the same context, and the results are
+printed as a table, or as JSON with `-o json`:
 
 ```bash
-cel '{"name": "Alice", "age": 30}' --format json
-cel '[1, 2, 3]' --format yaml
-cel 'user.name' --format raw --context-file user.json
+cel --file checks.cel --context-file config.json
 ```
 
-**Values**:
-- `auto` (default) - Automatically detect best format
-- `json` - JSON format
-- `yaml` - YAML format  
-- `raw` - Raw string output (no quotes for strings)
-- `pretty` - Pretty-printed format
+An expression that fails is reported in the results and does not stop the rest.
 
-#### `--compact`
-Use compact output format (minimal whitespace).
+### Output formats
 
-```bash
-cel '{"a": 1, "b": 2}' --compact
-# Output: {"a":1,"b":2}
+| Format | Output |
+|--------|--------|
+| `auto` | The Python `str()` of the result, or a table for a long list or map |
+| `json` | Indented JSON. Values JSON has no type for, such as timestamps, become strings |
+| `pretty` | A table for a list or map, otherwise the value and its type |
+| `python` | The Python `repr()` of the result |
 
-# vs normal:
-cel '{"a": 1, "b": 2}'
-# Output: {
-#   "a": 1,
-#   "b": 2
-# }
-```
+`auto` prints Python values, so a boolean is `True` or `False` and null is `None`.
+Use `-o json` for `true`, `false` and `null`.
 
-### Processing Options
+Output is laid out for a terminal. When it is piped, it is wrapped or cut at 80
+columns, unless the `COLUMNS` environment variable sets another width. If a program
+has to read long results, use the [Python API](python-api.md).
 
-#### `--null-input`
-Process with null/empty input context.
+## Interactive mode
 
-```bash
-cel --null-input '1 + 2'
-cel --null-input 'timestamp("2024-01-01T00:00:00Z").getFullYear()'
-```
+`cel -i` starts a REPL with syntax highlighting, completion, and a history that is
+kept in `~/.cel_history`. It accepts expressions and these commands:
 
-#### `--raw-output`
-Output raw strings without JSON encoding.
-
-```bash
-cel '"Hello World"' --raw-output
-# Output: Hello World (not "Hello World")
-
-cel 'users.map(u, u.name).join(", ")' --context-file users.json --raw-output
-```
-
-#### `--exit-status`
-Set exit status based on result (0 for truthy, 1 for falsy).
-
-```bash
-cel 'user.role == "admin"' --context-file user.json --exit-status
-echo $?  # 0 if admin, 1 if not
-```
-
-## Interactive Mode Commands
-
-When in interactive mode (`cel -i`), these commands are available:
-
-### Context Management
-
-#### `context`
-Display current context variables in a formatted table.
+| Command | Description |
+|---------|-------------|
+| `context` | Show the current variables |
+| `context <json>` | Add or replace variables from a JSON object |
+| `load <file>` | Add or replace variables from a JSON file |
+| `history` | Show the last 10 expressions and their results |
+| `help` | Show the commands |
+| `exit`, `quit` | Leave the REPL. Ctrl-C and Ctrl-D work too |
 
 ```
-CEL> context
-           Context Variables           
-┏━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━┓
-┃ Variable ┃ Type ┃ Value             ┃
-┡━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━┩
-│ user     │ dict │ {'name': 'Alice'} │
-│ debug    │ bool │ False             │
-└──────────┴──────┴───────────────────┘
+cel> context {"user": {"name": "Alice", "role": "admin"}}
+Context updated: user
+cel> user.role == "admin"
+True (bool)
+Evaluated in 0.21ms
 ```
 
-#### `context <json>`
-Set context variables from JSON object.
-
-```
-CEL> context {"user": {"name": "Alice", "role": "admin"}, "debug": false}
-Context updated: user, debug
-
-CEL> context {"name": "Bob", "age": 30}
-Context updated: name, age
-```
-
-#### `load <file>`
-Load context from JSON file.
-
-```
-CEL> load user.json
-Loaded context from user.json
-
-CEL> load /path/to/config.json
-Loaded context from /path/to/config.json
-```
-
-### History Management
-
-#### `history`
-Show command history.
-
-```
-CEL> history
-1: 1 + 2
-2: "hello".size()
-3: user.name
-4: user.role == "admin"
-```
-
-### Utility Commands
-
-#### `help`
-Show help message.
-
-```
-CEL> help
-                   REPL Commands                    
-┏━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Command        ┃ Description                     ┃
-┡━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ help           │ Show this help message          │
-│ context        │ Show current context variables  │
-│ context <json> │ Set context variables from JSON │
-│ history        │ Show expression history         │
-│ load <file>    │ Load JSON context from file     │
-│ exit/quit      │ Exit the REPL                   │
-│ Ctrl-C         │ Exit the REPL                   │
-└────────────────┴─────────────────────────────────┘
-```
-
-#### `exit` / `quit`
-Exit the interactive REPL.
-
-```
-CEL> exit
-Goodbye!
-```
-
-**Aliases**: `quit`, `Ctrl+D`
-
-📚 **For practical usage examples, recipes, and integration patterns, see the [CLI Usage Recipes](../how-to-guides/cli-recipes.md) guide.**
-
-## Basic Usage
-
-```bash
-# Simple evaluation
-cel 'expression'
-
-# With context
-cel 'expression' --context '{"key": "value"}'
-cel 'expression' --context-file context.json
-
-# Interactive mode
-cel --interactive
-```
-
-## Exit Codes
+## Exit codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success |
-| 1 | General error |
-| 2 | Invalid arguments |
-| 3 | Context file error |
-| 4 | Expression syntax error |
-| 5 | Expression runtime error |
-| 6 | Type error |
-| 64 | Usage error (invalid options) |
+| 0 | The expression was evaluated, whatever its result |
+| 1 | The expression failed, or the context could not be loaded |
+| 2 | Unknown option or bad usage |
 
-When using `--exit-status`, codes are:
-- 0: Expression evaluated to truthy value
-- 1: Expression evaluated to falsy value
+A result of `False` exits with 0, so a script has to compare the output:
+
+```bash
+if [ "$(cel 'user.role == "admin"' -f user.json)" = "True" ]; then
+  echo "admin"
+fi
+```
+
+With `--file`, the exit code is 0 even if some expressions failed.

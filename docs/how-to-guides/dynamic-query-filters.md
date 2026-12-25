@@ -1,6 +1,6 @@
 # Dynamic Query Filters
 
-Learn how to build database queries dynamically based on user input and permissions, ensuring users can only access data they're authorized to see.
+Learn how to build filters dynamically from user input and permissions, ensuring users can only access data they're authorized to see.
 
 ## Architecture Overview
 
@@ -16,18 +16,23 @@ graph TD
 
 ## The Problem
 
-Your application needs to build database queries dynamically based on user input and permissions. Users should be able to filter data with complex conditions, but you need to ensure they can only access data they're authorized to see.
+Your application needs to filter records based on user input and permissions. Users should be able to filter data with complex conditions, but you need to ensure they can only access data they're authorized to see.
 
 ## The CEL Solution
 
-Use CEL to build safe, dynamic filters that combine user criteria with security constraints:
+Use CEL to build dynamic filters that combine user criteria with security constraints. The filter runs in Python, over records you have already loaded; it is not translated into SQL.
 
 ```python
 import json
 from cel import evaluate, Context
 
 class DynamicQueryBuilder:
-    """Build database queries dynamically using CEL expressions."""
+    """Build record filters dynamically using CEL expressions."""
+    
+    # Field names become part of the expression, so accept only known ones.
+    FILTERABLE_FIELDS = {
+        "status", "department", "amount", "active", "score", "category", "notes",
+    }
     
     def __init__(self):
         self.base_security_filters = {
@@ -61,6 +66,9 @@ class DynamicQueryBuilder:
             operator = criterion["operator"]
             value = criterion["value"]
             
+            if field not in self.FILTERABLE_FIELDS:
+                raise ValueError(f"Cannot filter on {field!r}")
+            
             # Build CEL expression based on operator
             if operator == "equals":
                 user_filter_parts.append(f'record.{field} == {self._format_value(value)}')
@@ -74,6 +82,8 @@ class DynamicQueryBuilder:
                 # value should be a list
                 value_list = ', '.join(self._format_value(v) for v in value)
                 user_filter_parts.append(f'record.{field} in [{value_list}]')
+            else:
+                raise ValueError(f"Unknown operator {operator!r}")
         
         # Combine user filters with AND
         user_filter = " && ".join(user_filter_parts) if user_filter_parts else "true"
@@ -169,7 +179,16 @@ assert "record.department == user.department" in manager_filter  # Manager restr
 assert "record.user_id == user.id" in user_filter  # User restricted to own records
 # → All filter validations pass
 
-# Demonstrate different data types
+# A field name that tries to escape the filter is rejected
+try:
+    query_builder.build_filter(
+        regular_user,
+        [{"field": 'status != "") || (true', "operator": "equals", "value": True}],
+    )
+    assert False, "Should have raised ValueError"
+except ValueError as e:
+    assert "Cannot filter on" in str(e)
+
 # Demonstrate different data types
 mixed_filters = [
     {"field": "active", "operator": "equals", "value": True},     # Boolean
@@ -193,16 +212,16 @@ print("✓ Dynamic query filters working correctly")
 
 ## Why This Works
 
-- **Secure**: Security constraints are always applied regardless of user input
+- **Secure**: Security constraints are always applied, because user input can only add known fields and quoted values
 - **Flexible**: Users can build complex queries within their permissions  
-- **Safe**: CEL prevents injection attacks and ensures expressions terminate
+- **Contained**: Expressions always terminate and see only the record and user you pass in
 - **Testable**: Filters can be tested against sample data before deployment
 - **Maintainable**: Query logic is separated from application code
 
 ## Best Practices
 
 1. **Security first**: Always apply role-based filters before user filters
-2. **Validate inputs**: Sanitize and validate all user filter inputs
+2. **Validate inputs**: Check field names and operators against a list of allowed ones, since they become part of the expression
 3. **Test thoroughly**: Test filters with various user roles and data scenarios
 4. **Handle type safety**: Use proper value formatting to prevent CEL syntax errors
 5. **Graceful degradation**: Handle filter errors gracefully
@@ -220,7 +239,7 @@ The `_format_value()` method correctly handles different data types:
 
 ### Security Layer
 
-Security filters are applied first and cannot be bypassed:
+Security filters are applied first:
 
 - **Admin**: `"true"` - sees everything
 - **Manager**: `"record.department == user.department"` - department-scoped access
@@ -233,7 +252,9 @@ The final expression always follows the pattern:
 (security_filter) && (user_filter_1 && user_filter_2 && ...)
 ```
 
-This ensures security constraints cannot be circumvented by user input.
+The parentheses alone don't protect the security filter: input that contains its own
+parentheses could close them. The filter holds because field names come from
+`FILTERABLE_FIELDS`, operators are fixed, and values go through `_format_value()`.
 
 ## Related Topics
 

@@ -120,14 +120,12 @@ print(result)  # → True
 
 **Perfect for:** Search APIs, database queries, reporting systems
 
-Build flexible, secure query filters that adapt to user input while preventing injection attacks.
+Build flexible filters that adapt to user input while keeping security rules in force.
 
 ### What You'll Learn
 - Safe query construction patterns
 - User-driven filtering interfaces
 - Search query builders
-- SQL/NoSQL integration patterns
-- Performance optimization techniques
 
 ### Key Recipes
 
@@ -150,7 +148,10 @@ print(result)  # → True (matches name field)
 
 **Date range filtering:**
 ```python
-expression = 'created_at >= start_date && created_at <= end_date'
+expression = '''
+    timestamp(created_at) >= timestamp(start_date) &&
+    timestamp(created_at) <= timestamp(end_date)
+'''
 context = {
     "created_at": "2024-06-15T10:00:00Z",
     "start_date": "2024-01-01T00:00:00Z",
@@ -200,9 +201,9 @@ result = evaluate(expression, context)
 print(result)  # → False (safe fallback)
 ```
 
-**Null coalescing patterns:**
+**Fallback for a missing field:**
 ```python
-expression = 'has(user.display_name) ? user.display_name : user.email'
+expression = 'user.?display_name.orValue(user.email)'
 context = {
     "user": {
         "email": "alice@company.com"
@@ -242,7 +243,7 @@ cel '1 + 2 * 3'
 # → 7
 
 cel '"Hello " + "World"'
-# → "Hello World"
+# → Hello World
 
 # With context
 cel 'user.age >= 21' --context '{"user": {"age": 25}}'
@@ -253,14 +254,14 @@ cel 'user.age >= 21' --context '{"user": {"age": 25}}'
 ```bash
 # Start REPL for exploration
 cel --interactive
-# CEL> user.role == "admin"
-# CEL> has(user.permissions)
-# CEL> exit
+# cel> context {"user": {"role": "admin"}}
+# cel> user.role == "admin"
+# cel> exit
 ```
 
 **Pipeline integration:**
 ```bash
-echo '{"user": "admin"}' | cel 'user == "admin"'
+echo '{"user": "admin"}' | cel 'user == "admin"' --context-file /dev/stdin
 # → True
 ```
 
@@ -272,14 +273,12 @@ echo '{"user": "admin"}' | cel 'user == "admin"'
 
 **Perfect for:** Enterprise systems, high-scale applications, production deployments
 
-Learn battle-tested patterns for building robust, secure, and performant CEL applications.
+Patterns for running CEL in production.
 
 ### What You'll Learn
 - Security best practices
 - Performance optimization
-- Monitoring and observability
-- Testing strategies
-- Deployment patterns
+- Context validation
 
 ### Key Patterns
 
@@ -305,25 +304,22 @@ print(result)  # → True
 **Expression caching pattern:**
 ```python
 from functools import lru_cache
+from cel import compile
 
 @lru_cache(maxsize=1000)
-def get_cached_evaluation(expression, context_tuple):
-    # Cache results for identical expression + context combinations
-    # Convert tuple back to dict for evaluation
-    context = dict(context_tuple)
-    return evaluate(expression, context)
+def get_program(expression):
+    # Parsing takes most of the time, so keep the compiled program
+    return compile(expression)
 
-# Usage with hashable context
 context = {"user_role": "admin", "resource_type": "document"}
-result = get_cached_evaluation('user_role == "admin"', tuple(context.items()))
-print(result)  # → True (cached on subsequent calls)
+result = get_program('user_role == "admin"').execute(context)
+print(result)  # → True (parsed only once)
 ```
 
 > ⚠️ **Security Best Practices**: 
 > - Always validate context data structure
 > - Use `has()` checks for optional fields
-> - Never trust user-provided expressions without sandboxing
-> - Monitor expression performance for DoS protection
+> - Limit the length and running time of [expressions you don't trust](how-to-guides/error-handling.md#untrusted-expressions)
 
 **→ [API Reference](reference/python-api.md) | [Error Handling](how-to-guides/error-handling.md)**
 
@@ -348,4 +344,4 @@ print(result)  # → True (cached on subsequent calls)
 
 ---
 
-**💡 Pro Tip**: Each guide includes copy-paste ready examples, real-world use cases, and links to related patterns. The examples are all tested and guaranteed to work with the current version.
+The Python examples in these guides run as part of the test suite.
