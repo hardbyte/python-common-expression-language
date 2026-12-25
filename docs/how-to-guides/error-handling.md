@@ -13,6 +13,7 @@ CEL evaluation surfaces failures as Python exceptions. This guide covers the exc
 | `IndexError`        | A list index out of range.                                                    |
 | `OverflowError`     | Integer arithmetic outside 64 bits.                                           |
 | `ZeroDivisionError` | Integer division or modulo by zero.                                           |
+| `TimeoutError`      | The evaluation reached its [`timeout`](#untrusted-expressions).               |
 
 `KeyError` and `IndexError` are both `LookupError`, and `OverflowError` and
 `ZeroDivisionError` are both `ArithmeticError`.
@@ -97,7 +98,9 @@ import logging
 
 log = logging.getLogger(__name__)
 
-CEL_ERRORS = (ValueError, RuntimeError, TypeError, LookupError, ArithmeticError)
+CEL_ERRORS = (
+    ValueError, RuntimeError, TypeError, LookupError, ArithmeticError, TimeoutError,
+)
 
 
 def safe_evaluate(
@@ -106,7 +109,7 @@ def safe_evaluate(
 ) -> Optional[Any]:
     """Evaluate a CEL expression, returning None on any failure."""
     try:
-        return evaluate(expression, context)
+        return evaluate(expression, context, timeout=1.0)
     except CEL_ERRORS as e:
         log.warning("CEL evaluation failed: %s (expr=%r)", e, expression)
         return None
@@ -132,11 +135,37 @@ with pytest.raises(ValueError, match="Recursion limit"):
     evaluate(" + ".join(["1"] * 200))
 ```
 
-Nothing limits how long an expression runs. Nested macros multiply, so `list.all(x, list.all(y, ...))` can keep a CPU busy for hours from a few hundred characters, and evaluation holds the GIL. For expressions you don't trust:
+Nested macros multiply, so `list.all(x, list.all(y, ...))` can keep a CPU busy for
+hours from a few hundred characters. By default nothing stops it, and evaluation holds
+the GIL. `evaluate()` and `Program.execute()` take two limits:
 
+- `timeout`, in seconds, raises `TimeoutError`
+- `max_iterations` counts the iterations of every macro in the expression, nested ones
+  included, and raises `RuntimeError`. The same input always gives the same outcome,
+  whatever the speed of the machine
+
+```python
+numbers = {"n": list(range(1000))}
+slow = "n.all(a, n.all(b, n.all(c, a + b + c >= 0)))"
+
+with pytest.raises(TimeoutError):
+    evaluate(slow, numbers, timeout=0.05)
+
+with pytest.raises(RuntimeError, match="max_iterations"):
+    evaluate(slow, numbers, max_iterations=10_000)
+```
+
+`TimeoutError` is not a subclass of `RuntimeError`, so catch it as well. Both limits are
+checked before each macro iteration. They do not interrupt parsing, a Python function
+you registered, or a single operation on a large value, and they do not limit memory.
+
+For expressions you don't trust:
+
+- set `timeout` or `max_iterations`
 - reject long expressions before parsing them
-- evaluate in a separate process that you can kill after a timeout
 - keep the default thread stack size, or at least 1 MiB
+- evaluate in a separate process that you can kill, if you need a hard limit on time or
+  memory
 
 ## Defensive expression patterns
 

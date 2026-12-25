@@ -4,11 +4,13 @@ use ::cel::common::value::CowVal;
 use ::cel::context::VariableResolver;
 use ::cel::extensions;
 use ::cel::objects::{Key, OptionalValue, TryIntoValue};
-use ::cel::{Context as CelContext, Env, ExecutionError, FunctionContext, Program, Value};
+use ::cel::{
+    Context as CelContext, Env, ExecutionError, FunctionContext, Interrupt, Program, Value,
+};
 use log::warn;
 use pyo3::exceptions::{
-    PyIndexError, PyKeyError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError,
-    PyZeroDivisionError,
+    PyIndexError, PyKeyError, PyOverflowError, PyRuntimeError, PyTimeoutError, PyTypeError,
+    PyValueError, PyZeroDivisionError,
 };
 use pyo3::prelude::*;
 use pyo3::BoundObject;
@@ -21,7 +23,9 @@ use pyo3::PyTypeInfo;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 /// The CEL standard-library environment (built-in functions, overloads and
 /// macros), built once and shared across every parse and evaluation.
@@ -105,12 +109,24 @@ impl PyProgram {
     ///
     /// Args:
     ///     context: Optional evaluation context (dict or Context object)
+    ///     timeout: Longest time to evaluate for, in seconds
+    ///     max_iterations: Most macro iterations to run, over the whole expression
     ///
     /// Returns:
     ///     The result of the expression evaluation
-    #[pyo3(signature = (context=None))]
-    fn execute(&self, context: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
-        execute_compiled_program(&self.program, &self.source, context)
+    ///
+    /// Raises:
+    ///     TimeoutError: If `timeout` seconds pass before the evaluation finishes
+    ///     RuntimeError: If the evaluation needs more than `max_iterations`
+    #[pyo3(signature = (context=None, *, timeout=None, max_iterations=None))]
+    fn execute(
+        &self,
+        context: Option<&Bound<'_, PyAny>>,
+        timeout: Option<f64>,
+        max_iterations: Option<u64>,
+    ) -> PyResult<Py<PyAny>> {
+        let limits = Limits::new(timeout, max_iterations)?;
+        execute_compiled_program(&self.program, &self.source, context, limits)
     }
 
     /// The variable names referenced by this expression.
@@ -729,24 +745,96 @@ fn prepare_environment(evaluation_context: Option<&Bound<'_, PyAny>>) -> PyResul
     }
 }
 
+/// The bounds a caller puts on one evaluation.
+///
+/// cel polls its interrupt once per iteration of a macro, and only macros can make an
+/// expression run for long, so this one hook enforces both bounds. The iteration limit
+/// built into cel belongs to the environment, which every evaluation here shares.
+struct Limits {
+    timeout: Option<Duration>,
+    max_iterations: Option<u64>,
+}
+
+impl Limits {
+    fn new(timeout: Option<f64>, max_iterations: Option<u64>) -> PyResult<Self> {
+        let timeout = timeout
+            .map(|seconds| {
+                Duration::try_from_secs_f64(seconds).map_err(|_| {
+                    PyValueError::new_err(format!(
+                        "timeout must be a non-negative, finite number of seconds, not {seconds}"
+                    ))
+                })
+            })
+            .transpose()?;
+        Ok(Self {
+            timeout,
+            max_iterations,
+        })
+    }
+
+    fn is_unlimited(&self) -> bool {
+        self.timeout.is_none() && self.max_iterations.is_none()
+    }
+
+    /// Starts the clock.
+    fn start(&self) -> RunningLimits {
+        RunningLimits {
+            // A deadline too far away to represent can't be reached.
+            deadline: self.timeout.and_then(|t| Instant::now().checked_add(t)),
+            max_iterations: self.max_iterations.unwrap_or(u64::MAX),
+            iterations: AtomicU64::new(0),
+        }
+    }
+}
+
+struct RunningLimits {
+    deadline: Option<Instant>,
+    max_iterations: u64,
+    /// Atomic only because `Interrupt` must be `Sync`; one thread evaluates.
+    iterations: AtomicU64,
+}
+
+impl RunningLimits {
+    fn out_of_iterations(&self) -> bool {
+        self.iterations.load(Ordering::Relaxed) > self.max_iterations
+    }
+}
+
+impl Interrupt for RunningLimits {
+    fn is_interrupted(&self) -> bool {
+        self.iterations.fetch_add(1, Ordering::Relaxed);
+        self.out_of_iterations() || self.deadline.is_some_and(|at| Instant::now() >= at)
+    }
+}
+
 /// Executes `program` against `environment`, mapping interpreter panics and
 /// execution errors to Python exceptions.
 ///
-/// A registered resolver is attached to a child scope of the root rather than
-/// to the root itself. Lookups in the child consult the resolver first and then
+/// A registered resolver, and any limits, are attached to a child scope of the root
+/// rather than to the root itself. Lookups in the child consult the resolver first and then
 /// fall through to the parent's variables, which is the same order the resolver
 /// had when it lived on the root, and the root stays untouched and reusable.
-fn run_program(program: &Program, src: &str, environment: &Environment) -> PyResult<Value> {
+fn run_program(
+    program: &Program,
+    src: &str,
+    environment: &Environment,
+    limits: &Limits,
+) -> PyResult<Value> {
     let root = environment.root.as_cel();
+    let running = limits.start();
     let scoped;
-    let ctx: &CelContext<'_, '_> = match &environment.resolver {
-        Some(resolver) => {
-            let mut scope = root.new_inner_scope();
+    let ctx: &CelContext<'_, '_> = if environment.resolver.is_none() && limits.is_unlimited() {
+        root
+    } else {
+        let mut scope = root.new_inner_scope();
+        if let Some(resolver) = &environment.resolver {
             scope.set_variable_resolver(resolver);
-            scoped = scope;
-            &scoped
         }
-        None => root,
+        if !limits.is_unlimited() {
+            scope.set_interrupt(&running);
+        }
+        scoped = scope;
+        &scoped
     };
 
     // AssertUnwindSafe is needed because the environment contains function closures.
@@ -757,7 +845,28 @@ fn run_program(program: &Program, src: &str, environment: &Environment) -> PyRes
         ))
     })?;
 
-    result.map_err(|error| map_execution_error_to_python(&error))
+    result.map_err(|error| match (&error, limits) {
+        (
+            ExecutionError::Interrupted,
+            Limits {
+                max_iterations: Some(limit),
+                ..
+            },
+        ) if running.out_of_iterations() => PyRuntimeError::new_err(format!(
+            "Evaluation stopped: it needs more than max_iterations={limit} macro iterations."
+        )),
+        (
+            ExecutionError::Interrupted,
+            Limits {
+                timeout: Some(timeout),
+                ..
+            },
+        ) => PyTimeoutError::new_err(format!(
+            "Evaluation stopped: it took longer than timeout={} seconds.",
+            timeout.as_secs_f64()
+        )),
+        _ => map_execution_error_to_python(&error),
+    })
 }
 
 /// Human-readable CEL type name for a value (e.g. `int`, `uint`, `string`).
@@ -1101,6 +1210,11 @@ fn nesting_depth(
 ///         - A `cel.Context` object (recommended for reusable contexts)
 ///         - A standard Python dictionary containing variables and functions
 ///         - None (for expressions that don't require external variables)
+///     timeout (Optional[float]): Longest time to evaluate for, in seconds. It is
+///         checked before each iteration of a macro such as `map` or `all`, so it does
+///         not interrupt parsing or a Python function.
+///     max_iterations (Optional[int]): Most macro iterations to run, counted over the
+///         whole expression, nested macros included.
 ///
 /// Returns:
 ///     Union[bool, int, float, str, list, dict, datetime.datetime, bytes, None]:
@@ -1116,6 +1230,8 @@ fn nesting_depth(
 ///         - None: For null values
 ///
 /// Raises:
+///     TimeoutError: If `timeout` seconds pass before the evaluation finishes
+///     RuntimeError: If the evaluation needs more than `max_iterations`
 ///     ValueError: If the expression has a syntax error, fails to parse, or
 ///         is malformed. This includes issues such as:
 ///         - Unclosed quotes or parentheses
@@ -1214,17 +1330,20 @@ fn nesting_depth(
 ///     - cel.Context: For managing reusable evaluation contexts
 ///     - CEL Language Guide: For comprehensive language documentation
 ///     - Python API Reference: For detailed API documentation
-#[pyfunction(signature = (src, evaluation_context=None))]
+#[pyfunction(signature = (src, evaluation_context=None, *, timeout=None, max_iterations=None))]
 fn evaluate(
     py: Python<'_>,
     src: String,
     evaluation_context: Option<&Bound<'_, PyAny>>,
+    timeout: Option<f64>,
+    max_iterations: Option<u64>,
 ) -> PyResult<RustyCelType> {
+    let limits = Limits::new(timeout, max_iterations)?;
     // Validate the context before parsing so a bad context and a bad expression
     // report in the same order they always have.
     let environment = prepare_environment(evaluation_context)?;
     let program = compile_program(py, &src)?;
-    run_program(&program, &src, &environment).map(RustyCelType)
+    run_program(&program, &src, &environment, &limits).map(RustyCelType)
 }
 
 /// Internal helper to execute a pre-compiled program with the given context.
@@ -1233,9 +1352,10 @@ fn execute_compiled_program(
     program: &Program,
     src: &str,
     evaluation_context: Option<&Bound<'_, PyAny>>,
+    limits: Limits,
 ) -> PyResult<Py<PyAny>> {
     let environment = prepare_environment(evaluation_context)?;
-    let value = run_program(program, src, &environment)?;
+    let value = run_program(program, src, &environment, &limits)?;
     Python::attach(|py| {
         RustyCelType(value)
             .into_pyobject(py)
