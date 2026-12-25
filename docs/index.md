@@ -105,7 +105,7 @@ Built on Rust with PyO3 - evaluate expressions in **microseconds**, not millisec
 |------------|--------------|------------------------------------|
 | `x + y * 2` | 10 μs | 0.5 μs |
 | `user.role == 'admin' && user.active` | 17 μs | 3 μs |
-| `double(x)`, a Python function on a `Context` | 7.5 μs | 0.2 μs |
+| `triple(x)`, a Python function on a `Context` | 8 μs | 0.3 μs |
 | `size(items)`, a dict with a 1,000-item list | 98 μs | 86 μs |
 
 *Measured on one Linux x86-64 machine with Python 3.12; yours will differ. Run

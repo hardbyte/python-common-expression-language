@@ -335,6 +335,10 @@ Register a Python function for use in CEL expressions.
 - Should raise meaningful exceptions for invalid inputs
 - Must be callable from the Python environment
 
+A function can share its name with a built-in such as `size` or `double`. The built-in
+still handles the argument types it accepts, and your function gets the rest, so prefer
+a name of your own.
+
 **Example:**
 ```python
 from cel import Context, evaluate

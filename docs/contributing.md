@@ -204,8 +204,8 @@ def add_function(self, name: str, func: Callable) -> None:
         
     Example:
         >>> context = cel.Context()
-        >>> context.add_function("double", lambda x: x * 2)
-        >>> cel.evaluate("double(21)", context)
+        >>> context.add_function("triple", lambda x: x * 3)
+        >>> cel.evaluate("triple(14)", context)
         42
     """
 ```

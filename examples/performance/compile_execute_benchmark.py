@@ -64,9 +64,9 @@ def main() -> None:
     )
 
     ctx_func = cel.Context()
-    ctx_func.add_function("double", lambda x: x * 2)
+    ctx_func.add_function("triple", lambda x: x * 3)
     ctx_func.add_variable("x", 21)
-    cases.append(("python_function", "double(x)", ctx_func))
+    cases.append(("python_function", "triple(x)", ctx_func))
 
     for name, expr, ctx in cases:
         program, compile_us = measure_compile(expr)
