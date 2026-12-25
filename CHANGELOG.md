@@ -32,9 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `add_variable`, `add_function` or `update` waits for it. Mutating a `Context`
   from two threads at once raises `RuntimeError` on a free-threaded interpreter;
   build a context before sharing it, or guard mutation with a lock.
-- Python values converted to CEL may nest at most 128 levels deep. Values nested
-  deeper, or that contain themselves, raise `ValueError` when passed as context
-  and `RuntimeError` when returned from a Python function.
 
 ### Fixed
 
@@ -47,6 +44,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Updated
 
 - Building from the sdist requires maturin 1.14 or later.
+
+## [0.10.1] - 2026-12-25
+
+### Security
+
+- Deeply nested or self-referencing Python data passed as context no longer
+  crashes the process with a stack overflow
+  ([GHSA-xgpv-3p5p-8xcg](https://github.com/hardbyte/python-common-expression-language/security/advisories/GHSA-xgpv-3p5p-8xcg)).
+  Reported by F1Security Team HLML (@HLMLSAMDO).
+
+### Changed
+
+- Python values converted to CEL may nest at most 128 levels deep. Values nested
+  deeper, or that contain themselves, raise `ValueError` when passed as context
+  and `RuntimeError` when returned from a Python function.
 
 ## [0.10.0] - 2026-09-15
 
