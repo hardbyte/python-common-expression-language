@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-25
+
+### Changed
+
+- Python values converted to CEL may nest at most 128 levels deep. Values nested
+  deeper, or that contain themselves, raise `ValueError` when passed as context
+  and `RuntimeError` when returned from a Python function.
+
 ## [0.10.0] - 2026-09-15
 
 Fixes `import cel` in a clean install, which has been broken since 0.6.0 for

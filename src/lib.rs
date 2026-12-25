@@ -354,15 +354,42 @@ impl<'py> IntoPyObject<'py> for RustyCelType {
 #[derive(Debug)]
 struct RustyPyType<'a>(&'a Bound<'a, PyAny>);
 
+/// Deepest container nesting accepted when converting a Python value to CEL.
+///
+/// The conversion is recursive, and so are the drop of the result and its
+/// conversion back to Python, so the depth has to be bounded here for all of them.
+///
+/// Each level costs up to about 1.5 KiB of stack in a release build on x86-64, so
+/// this limit fits in a 256 KiB thread. It is also serde_json's default limit.
+const MAX_CONVERSION_DEPTH: usize = 128;
+
 #[derive(Debug, PartialEq, Clone)]
 pub enum CelError {
     ConversionError(String),
+    /// Containers nested deeper than [`MAX_CONVERSION_DEPTH`], or a container
+    /// that contains itself.
+    NestingTooDeep,
+}
+
+impl CelError {
+    /// Prefixes a conversion error with where it happened. `NestingTooDeep` is
+    /// passed on as it is: it would otherwise collect one prefix per level.
+    fn within(self, what: &str) -> Self {
+        match self {
+            CelError::NestingTooDeep => self,
+            e => CelError::ConversionError(format!("{what}: {e}")),
+        }
+    }
 }
 
 impl fmt::Display for CelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CelError::ConversionError(msg) => write!(f, "Conversion Error: {msg}"),
+            CelError::NestingTooDeep => write!(
+                f,
+                "Conversion Error: value is nested more than {MAX_CONVERSION_DEPTH} levels deep or contains itself"
+            ),
         }
     }
 }
@@ -391,7 +418,7 @@ impl<'a> RustyPyType<'a> {
         }
     }
 
-    fn mapping_to_value(mapping: &Bound<'_, PyMapping>) -> Result<Value, CelError> {
+    fn mapping_to_value(mapping: &Bound<'_, PyMapping>, depth: usize) -> Result<Value, CelError> {
         let keys = mapping
             .keys()
             .map_err(|e| CelError::ConversionError(format!("Failed to read mapping keys: {e}")))?;
@@ -402,9 +429,9 @@ impl<'a> RustyPyType<'a> {
             let value = mapping.get_item(&key).map_err(|e| {
                 CelError::ConversionError(format!("Failed to read mapping item: {e}"))
             })?;
-            let value_converted = RustyPyType(&value).try_into_value().map_err(|e| {
-                CelError::ConversionError(format!("Failed to convert mapping value: {e}"))
-            })?;
+            let value_converted = RustyPyType(&value)
+                .convert(depth + 1)
+                .map_err(|e| e.within("Failed to convert mapping value"))?;
             map.insert(key_converted, value_converted);
         }
 
@@ -790,10 +817,27 @@ impl TryIntoValue for RustyPyType<'_> {
     type Error = CelError;
 
     fn try_into_value(self) -> Result<Value, Self::Error> {
+        self.convert(0)
+    }
+}
+
+impl RustyPyType<'_> {
+    /// Converts the wrapped object, which sits inside `depth` containers.
+    fn convert(self, depth: usize) -> Result<Value, CelError> {
+        if depth > MAX_CONVERSION_DEPTH {
+            return Err(CelError::NestingTooDeep);
+        }
         let val = match self {
             RustyPyType(pyobject) => {
                 if let Ok(py_optional) = pyobject.extract::<PyRef<PyOptionalValue>>() {
-                    Ok(py_optional.to_cel_value())
+                    let value = py_optional.to_cel_value();
+                    // The contents were converted earlier, with their own depth
+                    // count, so measure them against what is left at this level.
+                    if nests_within(&value, MAX_CONVERSION_DEPTH - depth) {
+                        Ok(value)
+                    } else {
+                        Err(CelError::NestingTooDeep)
+                    }
                 } else if pyobject.is_none() {
                     Ok(Value::Null)
                 } else if let Ok(value) = pyobject.extract::<bool>() {
@@ -828,14 +872,14 @@ impl TryIntoValue for RustyPyType<'_> {
                 } else if let Ok(value) = pyobject.cast::<PyList>() {
                     let list = value
                         .iter()
-                        .map(|item| RustyPyType(&item).try_into_value())
-                        .collect::<Result<Vec<Value>, Self::Error>>();
+                        .map(|item| RustyPyType(&item).convert(depth + 1))
+                        .collect::<Result<Vec<Value>, CelError>>();
                     list.map(|v| Value::List(Arc::new(v)))
                 } else if let Ok(value) = pyobject.cast::<PyTuple>() {
                     let list = value
                         .iter()
-                        .map(|item| RustyPyType(&item).try_into_value())
-                        .collect::<Result<Vec<Value>, Self::Error>>();
+                        .map(|item| RustyPyType(&item).convert(depth + 1))
+                        .collect::<Result<Vec<Value>, CelError>>();
                     list.map(|v| Value::List(Arc::new(v)))
                 } else if let Ok(value) = pyobject.cast::<PyDict>() {
                     let py = pyobject.py();
@@ -846,11 +890,9 @@ impl TryIntoValue for RustyPyType<'_> {
                         let mut map: HashMap<Key, Value> = HashMap::new();
                         for (key, value) in value.into_iter() {
                             let key = Self::key_from_py(&key)?;
-                            let dict_value = RustyPyType(&value).try_into_value().map_err(|e| {
-                                CelError::ConversionError(format!(
-                                    "Failed to convert PyDict value to Value: {e}"
-                                ))
-                            })?;
+                            let dict_value = RustyPyType(&value)
+                                .convert(depth + 1)
+                                .map_err(|e| e.within("Failed to convert PyDict value to Value"))?;
                             map.insert(key, dict_value);
                         }
                         Ok(Value::Map(map.into()))
@@ -860,10 +902,10 @@ impl TryIntoValue for RustyPyType<'_> {
                                 "Failed to cast dict subclass to mapping: {e}"
                             ))
                         })?;
-                        Self::mapping_to_value(mapping)
+                        Self::mapping_to_value(mapping, depth)
                     }
                 } else if let Ok(mapping) = pyobject.cast::<PyMapping>() {
-                    Self::mapping_to_value(mapping)
+                    Self::mapping_to_value(mapping, depth)
                 } else if let Ok(value) = pyobject.extract::<Vec<u8>>() {
                     Ok(Value::Bytes(value.into()))
                 } else {
@@ -879,6 +921,22 @@ impl TryIntoValue for RustyPyType<'_> {
             }
         };
         val
+    }
+}
+
+/// Whether `value` nests containers and optionals at most `levels` deep.
+///
+/// Recurses at most `levels` deep itself, however deep `value` is.
+fn nests_within(value: &Value, levels: usize) -> bool {
+    let child_fits = |child: &Value| levels > 0 && nests_within(child, levels - 1);
+    match value {
+        Value::List(items) => items.iter().all(child_fits),
+        Value::Map(map) => map.map.values().all(child_fits),
+        Value::Opaque(opaque) => opaque
+            .downcast_ref::<OptionalValue>()
+            .and_then(|optional| optional.value())
+            .is_none_or(child_fits),
+        _ => true,
     }
 }
 
