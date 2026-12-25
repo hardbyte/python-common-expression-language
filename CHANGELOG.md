@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Updated
 
-- Building from the sdist requires maturin 1.14 or later.
+- PyO3 0.29 to 0.30.
+- Building from the sdist requires maturin 1.14 or later and Rust 1.85 or later.
 
 ## [0.10.1] - 2026-12-25
 

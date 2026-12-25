@@ -9,7 +9,7 @@ name = "cel"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.29", features = ["chrono", "py-clone"]}
+pyo3 = { version = "0.30", features = ["chrono", "py-clone"]}
 cel = { version = "0.14.5", features = ["chrono", "json", "regex", "bytes"] }
 log = "0.4.27"
 pyo3-log = "0.13.4"
