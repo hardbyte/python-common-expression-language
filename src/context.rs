@@ -70,13 +70,13 @@ pub struct Context {
     /// (the CLI registers the whole extended stdlib). The resolver is
     /// deliberately not part of it: it is bound per call in a child scope, so
     /// setting one does not invalidate the cache.
-    cel: Mutex<Option<Arc<CelContext<'static>>>>,
+    cel: Mutex<Option<Arc<CelContext<'static, 'static>>>>,
 }
 
 impl Context {
     /// Materialises a fresh cel environment from the registered variables and
     /// functions. Used for the cache and, on every call, for dict contexts.
-    pub(crate) fn build_cel_context(&self, py: Python<'_>) -> CelContext<'static> {
+    pub(crate) fn build_cel_context(&self, py: Python<'_>) -> CelContext<'static, 'static> {
         let mut environment = crate::new_environment();
         for (name, value) in &self.variables {
             environment.add_variable_from_value(name.clone(), value.clone());
@@ -92,7 +92,7 @@ impl Context {
     /// The `Arc` lets a caller keep evaluating against a consistent snapshot
     /// even if a Python callback mutates this `Context` mid-evaluation; the
     /// mutation simply takes effect from the next evaluation.
-    pub(crate) fn cel_context(&self, py: Python<'_>) -> Arc<CelContext<'static>> {
+    pub(crate) fn cel_context(&self, py: Python<'_>) -> Arc<CelContext<'static, 'static>> {
         // `lock_py_attached` rather than `lock`: Python API runs under this lock
         // (`clone_ref` in `build_cel_context`), and on a free-threaded
         // interpreter a thread that blocks on a plain mutex while attached can

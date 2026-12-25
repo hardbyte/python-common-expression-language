@@ -72,8 +72,8 @@ class Program:
         """Return the sorted variable names this expression references.
 
         Performs static analysis without evaluating the expression. Names bound
-        by comprehension macros (e.g. the ``x`` in ``[1, 2].map(x, x * 2)``) are
-        included, since they appear as identifiers.
+        by comprehension macros (e.g. the ``x`` in ``[1, 2].map(x, x * 2)``) or by
+        ``cel.bind`` are left out, since the context does not supply them.
         """
         ...
 

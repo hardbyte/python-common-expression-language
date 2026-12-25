@@ -2,7 +2,7 @@
 
 **Complete syntax reference for CEL expressions** - Bookmark this page for fast lookups!
 
-This comprehensive guide covers all CEL syntax, operators, and built-in functions. Whether you're just starting with [Quick Start](../getting-started/quick-start.md) or building advanced applications, you'll find the syntax patterns you need here.
+This guide covers CEL syntax, operators, and built-in functions. Whether you're just starting with [Quick Start](../getting-started/quick-start.md) or building advanced applications, you'll find the syntax patterns you need here.
 
 > **Tutorial Learning Path:** If you're following the tutorial sequence, this reference complements [Your First Integration](your-first-integration.md) and [Extending CEL](extending-cel.md). Use it to look up syntax as you build practical applications.
 
@@ -10,18 +10,18 @@ This comprehensive guide covers all CEL syntax, operators, and built-in function
 
 ## What's Supported
 
-Python CEL implements a comprehensive subset of the CEL specification:
+Python CEL supports:
 
 ✅ **Core CEL Types**: Integers (signed/unsigned), floats, booleans, strings, bytes, lists, maps, null  
 ✅ **Arithmetic Operations**: `+`, `-`, `*`, `/`, `%` (strict type matching required)  
 ✅ **Comparison Operations**: `==`, `!=`, `<`, `>`, `<=`, `>=`  
 ✅ **Logical Operations**: `&&`, `||`, `!` with short-circuit evaluation  
-✅ **String Operations**: Concatenation, indexing, `startsWith()`, `endsWith()`, `contains()`, `size()`  
-✅ **Collection Operations**: List/map indexing, `size()`, `.all()`, `.exists()`, `.filter()`  
+✅ **String Operations**: Concatenation, `startsWith()`, `endsWith()`, `contains()`, `matches()`, `size()`  
+✅ **Collection Operations**: List/map indexing, `size()`, `all()`, `exists()`, `exists_one()`, `filter()`, `map()`, and their two-variable forms  
 ✅ **Datetime Support**: `timestamp()` and `duration()` functions with arithmetic  
-✅ **Member Access**: Dot notation, bracket notation, safe access patterns  
+✅ **Member Access**: Dot notation, bracket notation, optional access (`user.?email`)  
 ✅ **Ternary Operator**: `condition ? true_value : false_value`  
-✅ **Type Functions**: `has()`, conversion functions  
+✅ **Other Functions**: `has()`, `type()`, `cel.bind()`, conversion functions  
 ✅ **Python Integration**: Custom functions, Python ↔ CEL type conversion  
 
 See the [CEL specification](https://github.com/google/cel-spec) for the language reference.
@@ -76,7 +76,8 @@ null        // Null value
 1 + 2       // Addition → 3
 5 - 3       // Subtraction → 2
 4 * 2       // Multiplication → 8
-10 / 3      // Division → 3.333...
+10 / 3      // Integer division → 3
+10.0 / 3.0  // Division → 3.333...
 10 % 3      // Modulo → 1
 -5          // Negation → -5
 ```
@@ -105,12 +106,15 @@ true || expensive_function()   // expensive_function() not called
 ### String Operations
 ```cel
 "hello" + " world"           // Concatenation → "hello world"
-"hello"[0]                   // Indexing → "h"
 "hello".size()               // Length → 5
 "hello".startsWith("he")     // Prefix check → true
 "hello".endsWith("lo")       // Suffix check → true
 "hello".contains("ell")      // Substring check → true
+"hello".matches("^h.*o$")    // Regular expression → true
 ```
+
+Strings can't be indexed. `charAt()`, `substring()`, `split()` and similar functions
+are in the [extended standard library](../reference/standard-library.md#strings).
 
 ### List Operations
 ```cel
@@ -146,7 +150,11 @@ score > 90 ? "A" : score > 80 ? "B" : "C"  // Nested ternary
 ```cel
 string(42)         // Convert to string → "42"
 int("42")          // Convert to int → 42
+uint(42)           // Convert to uint → 42u
 double(42)         // Convert to double → 42.0
+bool("true")       // Convert to bool → true
+bytes("abc")       // Convert to bytes → b"abc"
+type(42) == int    // Type of a value → true
 size("hello")      // Size/length → 5
 has(obj.field)     // Field existence → true/false
 ```
@@ -167,7 +175,14 @@ duration("2h30m15s")  // Combined
 // Arithmetic with time
 timestamp("2024-01-01T12:00:00Z") + duration("2h")  // Add duration
 timestamp("2024-01-01T14:00:00Z") - duration("1h")  // Subtract duration
+
+// Parts of a timestamp, in UTC or in a named time zone
+timestamp("2024-01-01T12:00:00Z").getFullYear()                 // → 2024
+timestamp("2024-01-01T12:00:00Z").getHours("Australia/Sydney")  // → 23
 ```
+
+`getMonth()`, `getDayOfMonth()`, `getDayOfYear()` and `getDayOfWeek()` count from 0.
+`getDate()` is the day of the month counted from 1.
 
 ### Collection Functions
 ```cel
@@ -177,11 +192,38 @@ timestamp("2024-01-01T14:00:00Z") - duration("1h")  // Subtract duration
 // Check any item meets condition  
 [1, 2, 3].exists(x, x == 2)       // → true
 
+// Check that exactly one item meets condition
+[1, 2, 3].exists_one(x, x > 2)    // → true
+
 // Filter items by condition
 [1, 2, 3, 4].filter(x, x > 2)     // → [3, 4]
 
-// Transform items (limited support)
-[1, 2, 3].map(x, x * 2)           // May have type restrictions
+// Transform items
+[1, 2, 3].map(x, x * 2)           // → [2, 4, 6]
+
+// Transform only the items that meet a condition
+[1, 2, 3].map(x, x > 1, x * 2)    // → [4, 6]
+```
+
+On a map, these macros go through the keys. They take a second variable to get the
+index and value of a list, or the key and value of a map:
+
+```cel
+[10, 20].all(i, v, v > i)                          // → true
+{"a": 1, "b": 5}.exists(k, v, v > 4)               // → true
+[10, 20].transformList(i, v, v + i)                // → [10, 21]
+{"a": 1, "b": 5}.transformMap(k, v, v * 2)         // → {"a": 2, "b": 10}
+{"a": 1, "b": 5}.transformMap(k, v, v > 1, v * 2)  // → {"b": 10}
+{"a": 1}.transformMapEntry(k, v, {v: k})           // → {1: "a"}
+```
+
+### Naming a Value
+
+`cel.bind(name, value, expression)` evaluates `value` once and gives it a name inside
+`expression`:
+
+```cel
+cel.bind(total, price * quantity, total > 100 && total < 5000)
 ```
 
 ## Member Access
@@ -201,17 +243,33 @@ list[0]                 // Index access
 list[index]             // Variable index
 ```
 
+Selecting a field that a map does not have is an error (`KeyError` in Python).
+
 ### Safe Access Patterns
 ```cel
 // Check existence before access
 has(user.profile) && user.profile.verified
 
-// Use get() with defaults
-user.get("age", 0) > 18
-
-// Handle optional fields
+// Choose a default
 has(config.feature) ? config.feature.enabled : false
 ```
+
+### Optional Values
+`.?` and `[?...]` give an optional value, which is empty when the field, key or index is
+missing. Everything selected after it is optional too:
+
+```cel
+user.?age.orValue(0) > 18                       // Default value
+user.?profile.?email.orValue("none")            // Several levels
+scores[?0].orValue(0)                           // First item, if there is one
+user.?email.hasValue()                          // Presence check
+user.?name.optMap(n, "Hi " + n).orValue("Hi")   // Transform the value, if there is one
+{"id": user.id, ?"email": user.?email}          // Leave out an entry with no value
+[1, ?user.?bonus]                               // Leave out an item with no value
+```
+
+An expression that returns an optional value gives Python a
+[`cel.OptionalValue`](../reference/python-api.md#optionalvalue).
 
 ## Common Patterns
 
@@ -277,16 +335,18 @@ users.exists(u, u.role == "admin" && u.verified)
 
 ## Advanced Features
 
-### Regular Expressions (Limited)
+### Regular Expressions
 ```cel
-// Basic string matching (use startsWith, endsWith, contains instead)
-email.contains("@") && email.endsWith(".com")
+// matches() is true if the pattern is found anywhere in the string,
+// so anchor it with ^ and $ to test the whole string
+email.matches(r"^[^@]+@example\.com$")
 ```
+
+The syntax is that of the Rust [`regex`](https://docs.rs/regex/latest/regex/#syntax)
+crate, which has no look-around or backreferences and runs in linear time.
 
 ### Map Construction
 ```cel
-// Note: Direct map construction syntax may be limited
-// Use context variables for complex maps
 {"status": active ? "enabled" : "disabled"}
 ```
 
@@ -314,8 +374,8 @@ users.filter(u, u.active).map(u, u.name)  // Names of active users
 ### Type Conversion Rules
 ```cel
 // Mixed-type arithmetic requires explicit conversion
-1 + 2.0         // ❌ FAILS - Use double(1) + 2.0 → 3.0
-double(1) + 2.0  // ✅ Works - Explicit conversion → 3.0
+1 + 2.0                  // ❌ TypeError - int + double
+double(1) + 2.0          // ✅ Works - Explicit conversion → 3.0
 "result: " + string(42)  // ✅ Works - Explicit conversion required
 
 // Comparison rules
@@ -337,16 +397,16 @@ double(1) + 2.0  // ✅ Works - Explicit conversion → 3.0
 | **Arithmetic** | `+`, `-`, `*`, `/`, `%` |
 | **Comparison** | `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | **Logical** | `&&`, `\|\|`, `!` |
-| **Access** | `obj.field`, `obj["key"]`, `list[0]` |
+| **Access** | `obj.field`, `obj["key"]`, `list[0]`, `obj.?field`, `list[?0]` |
 | **Ternary** | `condition ? true_val : false_val` |
-| **Collections** | `.all()`, `.exists()`, `.filter()`, `.size()` |
-| **Strings** | `.startsWith()`, `.endsWith()`, `.contains()` |
+| **Collections** | `.all()`, `.exists()`, `.exists_one()`, `.filter()`, `.map()`, `.size()` |
+| **Strings** | `.startsWith()`, `.endsWith()`, `.contains()`, `.matches()` |
 | **Time** | `timestamp()`, `duration()` |
-| **Safety** | `has()`, `.get()` |
+| **Missing values** | `has()`, `.orValue()`, `.hasValue()` |
 
 ## Next Steps
 
-Now that you've learned the complete CEL syntax, choose your next path based on your goals:
+Now that you've learned CEL syntax, choose your next path based on your goals:
 
 **🎯 Start Building Applications:**
 - **[Your First Integration](your-first-integration.md)** - Put these concepts into Python code with Context objects and custom functions
@@ -366,4 +426,4 @@ Now that you've learned the complete CEL syntax, choose your next path based on 
 
 **💡 Pro Tip:** If you're new to CEL, we recommend: **Language Basics → [Your First Integration](your-first-integration.md) → [Access Control Policies](../how-to-guides/access-control-policies.md)**
 
-Remember: CEL is **non-Turing complete** by design. No loops, no function definitions, no side effects. This makes it safe, predictable, and perfect for configuration, policies, and business rules!
+Remember: CEL is **non-Turing complete** by design. No loops, no function definitions, no side effects. This suits it to configuration, policies, and business rules.

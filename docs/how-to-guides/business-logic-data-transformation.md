@@ -1,6 +1,6 @@
 # Business Logic and Data Transformation
 
-Business rules and data-shape transformations change frequently, often driven by non-engineering stakeholders. CEL lets you express them as plain text — auditable, side-effect-free, and easy to update without code review.
+Business rules and data-shape transformations change frequently, often driven by non-engineering stakeholders. CEL lets you express them as plain text — auditable, side-effect-free, and easy to update without a deployment.
 
 ## Business rules engine
 
@@ -141,10 +141,10 @@ def normalize_fast(record, *, current_year=2026):
 - **Editable by non-engineers.** Stakeholders can review rule changes in a Git diff.
 - **Deterministic.** Same input always produces the same output — no hidden state, no side effects.
 - **Testable.** Each rule is a pure expression you can assert against directly.
-- **Fast.** Compiled CEL is microseconds per evaluation; comparable to hand-written Python and often faster than dynamically-built `eval()`.
+- **Fast.** Evaluating a small compiled expression usually takes microseconds or less.
 
 ## Related topics
 
 - [Access Control Policies](access-control-policies.md) — applying the same pattern to authorization.
-- [Dynamic Query Filters](dynamic-query-filters.md) — translating CEL into safe DB filters.
+- [Dynamic Query Filters](dynamic-query-filters.md) — combining user criteria with security rules.
 - [Error Handling](error-handling.md) — exception types and safe-evaluation patterns.

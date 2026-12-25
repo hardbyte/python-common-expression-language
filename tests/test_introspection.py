@@ -32,8 +32,8 @@ class TestProgramReferences:
 
     def test_functions_for_macro(self):
         program = cel.compile("[1, 2, 3].map(x, x * 2)")
-        # The comprehension variable is reported as a referenced variable.
-        assert "x" in program.variables()
+        # The comprehension variable is bound by the macro, not read from the context.
+        assert program.variables() == []
 
     def test_references_dict(self):
         program = cel.compile("user.age >= min_age && size(roles) > 0")

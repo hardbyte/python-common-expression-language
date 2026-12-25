@@ -26,7 +26,7 @@ class TestContainsIsStringOnly:
 
     def test_list_contains_not_builtin(self):
         # cel-rust 0.14 dropped the list/map contains overloads.
-        with pytest.raises(RuntimeError, match="Undefined variable or function"):
+        with pytest.raises(TypeError, match="No such overload"):
             cel.evaluate("[1, 2, 3].contains(2)")
 
     def test_list_membership_uses_in(self):

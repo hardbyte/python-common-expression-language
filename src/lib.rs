@@ -1,6 +1,8 @@
 mod context;
 
+use ::cel::common::value::CowVal;
 use ::cel::context::VariableResolver;
+use ::cel::extensions;
 use ::cel::objects::{Key, OptionalValue, TryIntoValue};
 use ::cel::{Context as CelContext, Env, ExecutionError, FunctionContext, Program, Value};
 use log::warn;
@@ -22,7 +24,11 @@ use std::fmt;
 use std::sync::{Arc, LazyLock};
 
 /// The CEL standard-library environment (built-in functions, overloads and
-/// macros), built once and shared across every evaluation.
+/// macros), built once and shared across every parse and evaluation.
+///
+/// It also declares the extensions that work through macros: `cel.bind` and the
+/// two-variable comprehensions. A macro is expanded while parsing, when there is no
+/// `Context` to opt in from, so these are always available.
 ///
 /// `Context::default()` rebuilds `Env::stdlib()` on each call, which re-registers
 /// every built-in overload. Since the standard library never changes, we build it
@@ -30,15 +36,25 @@ use std::sync::{Arc, LazyLock};
 /// `evaluate()` and `Program.execute()` reuse the same environment. User-supplied
 /// variables and functions still live on the per-call `Context`, so this sharing
 /// is safe and has no observable effect beyond being faster.
-static STDLIB_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| Arc::new(Env::stdlib()));
+static STDLIB_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
+    let mut env = Env::stdlib();
+    env.add_extension(extensions::bindings)
+        .and_then(|()| env.add_extension(extensions::two_var_comprehensions))
+        .expect("the extensions do not clash with the standard library");
+    Arc::new(env)
+});
 
 /// Returns a cheap `Arc` clone of the shared standard-library [`Env`].
 fn stdlib_env() -> Arc<Env> {
     STDLIB_ENV.clone()
 }
 
+/// An environment that declares nothing, used while registering functions. See
+/// [`register_python_function`].
+static EMPTY_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| Arc::new(Env::default()));
+
 /// Builds a fresh execution environment backed by the shared standard library.
-pub(crate) fn new_environment() -> CelContext<'static> {
+pub(crate) fn new_environment() -> CelContext<'static, 'static> {
     CelContext::with_env(stdlib_env())
 }
 
@@ -52,7 +68,7 @@ pub(crate) fn new_environment() -> CelContext<'static> {
 const _: fn() = || {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Program>();
-    assert_send_sync::<CelContext<'static>>();
+    assert_send_sync::<CelContext<'static, 'static>>();
     assert_send_sync::<Value>();
     assert_send_sync::<Env>();
 };
@@ -106,8 +122,8 @@ impl PyProgram {
     /// touch.
     ///
     /// Note: names bound by comprehension macros (the ``x`` in
-    /// ``[1, 2].map(x, x * 2)``) are reported as variables, since they appear
-    /// as identifiers in the expression.
+    /// ``[1, 2].map(x, x * 2)``) or by ``cel.bind`` are left out, since the
+    /// context does not supply them.
     ///
     /// Returns:
     ///     A sorted list of referenced variable names.
@@ -289,9 +305,15 @@ const PARSE_DETACH_MIN_LEN: usize = 32;
 /// The parse is pure Rust and cannot call back into Python, so it runs with the
 /// GIL released unless the expression is too short for that to pay off.
 /// `catch_unwind` sits inside the detached region so a parser panic is caught
-/// before control crosses back through PyO3's re-attach guard.
+/// before control crosses back through PyO3's re-attach guard. Errors are rendered
+/// inside it too.
 fn compile_program(py: Python<'_>, expression: &str) -> PyResult<Program> {
-    let parse = || panic::catch_unwind(|| Program::compile(expression));
+    let env = &*STDLIB_ENV;
+    let parse = || {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            env.compile(expression).map_err(|e| e.to_string())
+        }))
+    };
     let parsed = if expression.len() >= PARSE_DETACH_MIN_LEN {
         py.detach(parse)
     } else {
@@ -487,8 +509,13 @@ struct PyVariableResolver {
 }
 
 impl VariableResolver for PyVariableResolver {
-    fn resolve(&self, variable: &str) -> Option<Value> {
-        Python::attach(|py| {
+    fn resolve<'b>(&'b self, variable: &str) -> Option<CowVal<'b, 'b>> {
+        // For `a.b.c` CEL looks up the qualified names `a.b.c` and `a.b` before `a`.
+        // The callback is documented to receive plain variable names only.
+        if variable.contains('.') {
+            return None;
+        }
+        let value: Value = Python::attach(|py| {
             let result = match self.callback.call1(py, (variable,)) {
                 Ok(r) => r,
                 Err(e) => {
@@ -507,7 +534,14 @@ impl VariableResolver for PyVariableResolver {
                     None
                 }
             }
-        })
+        })?;
+        match value.try_into() {
+            Ok(value) => Some(CowVal::Owned(value)),
+            Err(e) => {
+                warn!("Variable resolver for '{variable}' returned an unsupported value: {e}");
+                None
+            }
+        }
     }
 }
 
@@ -522,13 +556,20 @@ impl VariableResolver for PyVariableResolver {
 /// function call with the receiver as the first argument" semantics and the way
 /// the standard library extensions (e.g. `list.contains(x)`, `"s".charAt(i)`)
 /// are written.
+///
+/// A function may share its name with a built-in: the built-in's own overloads
+/// win, and the Python function handles every other argument type. That is how
+/// `cel.stdlib` adds `contains` for lists. `add_function` refuses such names, but
+/// evaluation still falls back to them, so functions are added while the context
+/// holds an environment that declares nothing.
 pub(crate) fn register_python_function(
-    environment: &mut CelContext<'_>,
+    environment: &mut CelContext<'_, '_>,
     function_name: &str,
     py_func: Py<PyAny>,
 ) {
     let func_name = function_name.to_string();
-    environment.add_function(
+    let env = replace_env(environment, EMPTY_ENV.clone());
+    let added = environment.add_function(
         function_name,
         move |ftx: &FunctionContext| -> Result<Value, ExecutionError> {
             // Collect the CEL argument values: the method target (if this was a
@@ -578,6 +619,16 @@ pub(crate) fn register_python_function(
             })
         },
     );
+    replace_env(environment, env);
+    debug_assert!(added.is_ok(), "an empty environment declares no overloads");
+}
+
+/// Swaps the [`Env`] of a root context, returning the previous one.
+fn replace_env(environment: &mut CelContext<'_, '_>, env: Arc<Env>) -> Arc<Env> {
+    match environment {
+        CelContext::Root { env: current, .. } => std::mem::replace(current, env),
+        _ => unreachable!("functions are only registered on root contexts"),
+    }
 }
 
 /// The cel environment an evaluation runs against.
@@ -588,12 +639,12 @@ pub(crate) fn register_python_function(
 /// callback may mutate the `Context` during evaluation without disturbing the
 /// evaluation already in flight.
 enum Root {
-    Owned(CelContext<'static>),
-    Shared(Arc<CelContext<'static>>),
+    Owned(CelContext<'static, 'static>),
+    Shared(Arc<CelContext<'static, 'static>>),
 }
 
 impl Root {
-    fn as_cel(&self) -> &CelContext<'static> {
+    fn as_cel(&self) -> &CelContext<'static, 'static> {
         match self {
             Root::Owned(environment) => environment,
             Root::Shared(environment) => environment,
@@ -688,7 +739,7 @@ fn prepare_environment(evaluation_context: Option<&Bound<'_, PyAny>>) -> PyResul
 fn run_program(program: &Program, src: &str, environment: &Environment) -> PyResult<Value> {
     let root = environment.root.as_cel();
     let scoped;
-    let ctx: &CelContext<'_> = match &environment.resolver {
+    let ctx: &CelContext<'_, '_> = match &environment.resolver {
         Some(resolver) => {
             let mut scope = root.new_inner_scope();
             scope.set_variable_resolver(resolver);
@@ -835,14 +886,20 @@ fn map_execution_error_to_python(error: &ExecutionError) -> PyErr {
                 "Function '{function}' error: {message}. Check function arguments and their types."
             ))
         },
-        ExecutionError::NoSuchOverload => {
-            PyTypeError::new_err(
-                "No such overload: the operation is not defined for the given operand types. \
+        ExecutionError::NoSuchOverload(details) => {
+            PyTypeError::new_err(format!(
+                "No such overload: {details}. \
                  CEL does not coerce between types, so common causes are mixing int with uint or \
                  double (1 + 2u, 1 + 2.5), indexing into a string, or calling a function with the \
                  wrong argument types. Convert explicitly with int(x), uint(x), double(x) or \
                  string(x), or check the CEL specification."
-            )
+            ))
+        },
+        ExecutionError::Overflow("negate", operand, _) => {
+            PyOverflowError::new_err(format!(
+                "Arithmetic overflow when negating {}.",
+                cel_value_display(operand)
+            ))
         },
         ExecutionError::Overflow(op, left, right) => {
             PyOverflowError::new_err(format!(

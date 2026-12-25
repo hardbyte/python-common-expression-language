@@ -1,18 +1,28 @@
 # Extended Standard Library
 
-The Rust `cel` crate implements the CEL core specification: the
-`has`/`all`/`exists`/`exists_one`/`map`/`filter` macros, the
-`int`/`uint`/`double`/`string`/`bytes`/`timestamp`/`duration` conversions,
-`size`, and the string predicates `contains`/`startsWith`/`endsWith`/`matches`.
+These are always available, with no setup:
 
-`cel.stdlib` adds the functions that the core crate does *not* ship, grouped
-into libraries that mirror [cel-go](https://github.com/google/cel-go)'s
-extension libraries. These functions are **opt-in**: `evaluate()` and
-`compile()` expose only the Rust-native standard library by default.
+- the macros `has`, `all`, `exists`, `exists_one`, `map` and `filter`, and the
+  two-variable forms of `all`, `exists` and `existsOne`, with `transformList`,
+  `transformMap` and `transformMapEntry`
+- `cel.bind()`
+- the conversions `int`, `uint`, `double`, `bool`, `string`, `bytes`, `timestamp`,
+  `duration`, `type` and `dyn`
+- `size`, the string functions `contains`, `startsWith`, `endsWith` and `matches`, and
+  the timestamp and duration accessors such as `getFullYear`
+- optional values: `optional.of`, `optional.none`, `optional.ofNonZeroValue`, and the
+  `.?` and `[?...]` syntax
+
+They are described in
+[CEL Language Basics](../tutorials/cel-language-basics.md#built-in-functions).
+
+`cel.stdlib` adds more functions, grouped into libraries that mirror
+[cel-go](https://github.com/google/cel-go)'s extension libraries. They are
+**opt-in**: `evaluate()` and `compile()` don't know them until you register them.
 
 ## Enabling the extensions
 
-Register the functions on a [`Context`][cel.Context] and pass that context to
+Register the functions on a [`Context`](python-api.md#context) and pass that context to
 `evaluate()` (or `Program.execute()`):
 
 ```python
@@ -62,7 +72,7 @@ assert cel.evaluate('charAt("hello", 0)', ctx) == "h"
 
 ### core
 
-`bool`, `min`, `max`, `sum`.
+`min`, `max`, `sum`, and `bool`, which is also built in.
 
 ```python
 import cel
@@ -93,9 +103,8 @@ assert cel.evaluate('sum([duration("1h"), duration("30m")]) == duration("90m")',
 ```
 
 !!! note "Aggregations are extensions, not spec functions"
-    CEL has no aggregation functions of its own, cel-go provides only
-    `math.greatest`/`math.least`, and cel-rust 0.14 dropped `min`/`max` from its
-    default overloads. `min`, `max` and `sum` here follow Kubernetes' CEL list
+    CEL has no aggregation functions of its own, and cel-go provides only
+    `math.greatest`/`math.least`. `min`, `max` and `sum` here follow Kubernetes' CEL list
     library: `sum` covers `int`, `uint`, `double` and `duration`, and `min`/`max`
     work on any comparable type. `sum` of an empty list is `0`; booleans are
     rejected instead of counting as `1`/`0`, and numbers cannot be mixed with
@@ -115,15 +124,12 @@ assert cel.evaluate('sum([duration("1h"), duration("30m")]) == duration("90m")',
 !!! warning "No `fold` or `reduce`"
     General folds cannot be expressed as CEL functions: a function receives its
     arguments already evaluated, whereas a fold needs the accumulator expression
-    left unevaluated and re-bound for each element. In cel-rust the comprehension
-    macros (`all`, `exists`, `existsOne`, `map`, `filter`) are expanded by the
-    parser from a fixed table, so `fold`/`reduce` have to arrive
-    [upstream](https://github.com/cel-rust/cel-rust) rather than in this wrapper.
+    left unevaluated and re-bound for each element. That takes a macro, and this
+    package has no way to register macros from Python.
     Most folds in practice are a `map()` plus `sum`/`min`/`max`, as above.
 
 !!! note "`dyn()` and `type()` are native"
-    cel-rust provides `dyn()` (since 0.14.1) and `type()` (since 0.14.5) itself,
-    so neither is part of `cel.stdlib`. The native `type()` returns a first-class
+    Neither needs `cel.stdlib`. `type()` returns a first-class
     CEL type value: `type(x) == int`, `type(1u) == uint` and
     `type(null) == null_type` all work inside an expression. When a type value is
     returned to Python it arrives as the type's name, e.g. `"int"` or `"uint"`.
@@ -233,7 +239,7 @@ assert cel.evaluate("[].first().orValue(-1)", ctx) == -1
 ```
 
 !!! info "`contains` and the built-in string overload"
-    The Rust core provides a string-only `contains`. The `lists` extension adds
+    The built-in `contains` accepts only strings. The `lists` extension adds
     a multi-type `contains` for lists and maps, but the built-in string overload
     still takes precedence for `string.contains(string)`.
 

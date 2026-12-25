@@ -7,12 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
+Moves to version 0.16.1 of the `cel` crate, which changes the results of some
+expressions, adds free-threaded wheels, and limits how long a chain of operators
+can be. Read "Changed" before upgrading.
+
 ### Added
 
 - **Free-threaded Python.** The test suite runs on the free-threaded build of
   Python 3.14 (`python3.14t`), and free-threaded wheels ship for Linux, macOS and
   Windows x64. Importing `cel` leaves the GIL disabled
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
+- New built-ins from the `cel` crate: `bool()`, `string(bool)`, `int(timestamp)`,
+  `timestamp(int)`, `matches(string, pattern)` as a function, and an optional time
+  zone argument for timestamp accessors, as in `t.getHours("Australia/Sydney")`.
+- Optional access with `.?` and `[?...]`, as in `user.?email.orValue("none")`, optional
+  entries in list and map literals, and the `optMap` and `optFlatMap` macros.
+- `cel.bind(name, value, expression)`, which names a value inside an expression.
+- Macros with two variables, for the index and value of a list or the key and value of
+  a map: `all`, `exists`, `existsOne`, `transformList`, `transformMap` and
+  `transformMapEntry`.
+- Lists and maps can be indexed with a whole-number double, and maps with an int or
+  uint whichever the key is.
+- Functions whose names have several parts, such as `a.b.f`, can be called.
 
 ### Performance
 
@@ -22,9 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a 4-core machine, with single-threaded cost unchanged. Executing a compiled
   program still holds the GIL
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
+- Macros such as `map` and `filter` run faster: filtering a 100-item list took about
+  a sixth of the time in a local benchmark.
 
 ### Changed
 
+- Each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]` now counts
+  towards the parser's nesting limit of 96, so longer chains raise `ValueError`.
+  Join long strings with a function or a list instead. Chains of `&&` and `||`
+  are not affected.
 - `Program` and `OptionalValue` are immutable; attributes can no longer be
   assigned on them.
 - One `Context` may be evaluated against from many threads at once, and
@@ -32,6 +56,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `add_variable`, `add_function` or `update` waits for it. Mutating a `Context`
   from two threads at once raises `RuntimeError` on a free-threaded interpreter;
   build a context before sharing it, or guard mutation with a lock.
+- `size()` of a string counts characters, not UTF-8 bytes: `size("é")` is 1.
+- `string()` of a duration gives seconds (`"5400s"`, was `"1h30m0s"`), and of a
+  timestamp gives UTC ending in `Z` (was the original offset, such as `+00:00`).
+- `string()` of bytes that are not valid UTF-8 raises `RuntimeError`. It used to
+  return replacement characters.
+- A map literal that repeats a key raises `ValueError`. The last value used to win.
+- `Program.variables()` and `references()` leave out the variables that macros such
+  as `map` and `filter` bind.
+- Calling a built-in with argument types it does not accept raises `TypeError`. For
+  many built-ins it was `RuntimeError`, saying the function was undefined.
+- `TypeError` messages for mixed-type arithmetic name the operator and both types,
+  and for a non-boolean `? :` condition name the type found.
+- "No such overload" messages name the function and the argument types.
+- Ordering comparisons with NaN are false instead of raising `TypeError`.
+- `all` and `exists` ignore an error from one element if another element decides the
+  result, as the CEL specification requires.
+- Negating the smallest integer raises `OverflowError`.
+- Durations can be up to about 10,000 years long, and longer ones raise `RuntimeError`.
+- A context variable whose name contains dots, such as `"a.b"`, is used for the
+  expression `a.b` before the field `b` of `a`.
+- An `OptionalValue` in the context stays one when an expression puts it in a list.
 
 ### Fixed
 
@@ -40,9 +85,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   object or a dict`. It now waits for the mutation to finish.
 - Loading the extension module a second time in one process (from a
   sub-interpreter, for instance) no longer panics.
+- Documentation: the CLI pages described options, exit codes and configuration that do
+  not exist, and the language guide listed functions that are not available. The dynamic
+  filter example now checks field names, which user input could use to get around the
+  security filter.
 
 ### Updated
 
+- `cel` crate 0.14.5 to 0.16.1.
 - PyO3 0.29 to 0.30.
 - Building from the sdist requires maturin 1.14 or later and Rust 1.85 or later.
 

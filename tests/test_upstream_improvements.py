@@ -79,12 +79,12 @@ class TestMixedArithmetic:
 
     def test_mixed_int_uint_multiplication_fails(self):
         """Mixed int/uint multiplication raises TypeError per CEL spec."""
-        with pytest.raises(TypeError, match="overload|Unsupported"):
+        with pytest.raises(TypeError, match="signed and unsigned"):
             cel.evaluate("3 * 2u")
 
     @pytest.mark.xfail(
         reason=(
-            "Mixed signed/unsigned arithmetic still unsupported in cel 0.14.5, and CEL has "
+            "Mixed signed/unsigned arithmetic still unsupported in cel 0.16.1, and CEL has "
             "no implicit numeric coercion, so this may never change"
         ),
         strict=False,
@@ -109,16 +109,12 @@ class TestOptionalValues:
         assert cel.evaluate("optional.of(null).orValue('default')") is None
         assert cel.evaluate("optional.none().orValue('default')") == "default"
 
-    def test_optional_chaining_not_implemented(self):
-        """
-        Test that optional chaining (?.) is not implemented.
-
-        When this test starts failing, optional chaining has been implemented.
-        """
-        # This currently likely fails with parse error, but when optional chaining
-        # is implemented, it should work
-        with pytest.raises((ValueError, RuntimeError)):
-            cel.evaluate("user?.profile?.name", {"user": {"profile": {"name": "Alice"}}})
+    def test_optional_chaining_uses_cel_syntax(self):
+        """CEL writes optional access as `.?`; the `?.` of other languages is an error."""
+        context = {"user": {"profile": {"name": "Alice"}}}
+        assert cel.evaluate("user.?profile.?name.orValue('')", context) == "Alice"
+        with pytest.raises(ValueError):
+            cel.evaluate("user?.profile?.name", context)
 
     def test_optional_expected_behavior(self):
         """
@@ -136,12 +132,12 @@ class TestMapFunctionImprovements:
 
     def test_map_mixed_arithmetic_currently_fails(self):
         """map() with mixed int/float arithmetic raises TypeError per CEL spec."""
-        with pytest.raises(TypeError, match="overload|Unsupported"):
+        with pytest.raises(TypeError, match="int \\* float"):
             cel.evaluate("[1, 2, 3].map(x, x * 2.0)")
 
     @pytest.mark.xfail(
         reason=(
-            "map() with mixed int/double arithmetic still unsupported in cel 0.14.5; CEL "
+            "map() with mixed int/double arithmetic still unsupported in cel 0.16.1; CEL "
             "requires an explicit double(x)/int(x) conversion"
         ),
         strict=False,
@@ -222,7 +218,7 @@ class TestLogicalOperatorBehavior:
         assert cel.evaluate("false ? 42 : 0") == 0
 
         # Non-boolean condition fails as expected
-        with pytest.raises(TypeError, match="No such overload"):
+        with pytest.raises(TypeError, match="want 'bool'"):
             cel.evaluate("42 ? true : false")
 
 
@@ -417,7 +413,7 @@ def test_upstream_improvements_summary():
         ],
         "Type introspection": ["type() function"],
         "Mixed arithmetic": ["int + uint", "int * uint operations"],
-        "Optional values": ["optional.of()", "optional chaining (?.)"],
+        "Optional values": ["optional.of()"],
         "Map improvements": ["Mixed type arithmetic in map()"],
         "Bytes operations": ["bytes concatenation with +"],
         "Logical operators": ["CEL-compliant behavior verified in cel 0.14.5"],

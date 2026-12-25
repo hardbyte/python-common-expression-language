@@ -2,7 +2,7 @@ A safe, embeddable expression language for Python, powered by Rust, ideal for ac
 
 # Python CEL
 
-**Evaluate business rules, filters, and policies at microsecond speeds — in pure Python code.**
+**Evaluate business rules, filters, and policies from Python in microseconds.**
 
 The Common Expression Language (CEL) is a non-Turing complete language designed for simplicity, speed, and safety. This Python package wraps the Rust implementation [cel](https://crates.io/crates/cel),
 providing fast and safe CEL expression evaluation with seamless Python integration.
@@ -55,7 +55,7 @@ providing fast and safe CEL expression evaluation with seamless Python integrati
     cel '[1, 2, 3].size()'                  # → 3
     
     # With context
-    cel 'age >= 21' --context '{"age": 25}'  # → true
+    cel 'age >= 21' --context '{"age": 25}'  # → True
     
     # Interactive REPL
     cel --interactive
@@ -73,6 +73,7 @@ providing fast and safe CEL expression evaluation with seamless Python integrati
     // Conditionals and logic
     age >= 18 ? "adult" : "minor"
     has(user.email) && user.email.endsWith("@company.com")
+    user.?email.orValue("unknown")  // Default for a missing field
     
     // Collection operations
     users.filter(u, u.active).all(u, u.verified)
@@ -88,39 +89,43 @@ providing fast and safe CEL expression evaluation with seamless Python integrati
 
 ## Key Features
 
-✅ **80% CEL spec compliance**  
-✅ **200+ tests**  
 ✅ **CLI + Python API**  
-✅ **Safe by design** (Rust core)  
-✅ **Ready for production**  
-✅ **No GIL-blocking, safe concurrent evaluation**  
-✅ **Strict type safety** (CEL-compliant type system)  
+✅ **Contained**: expressions have no side effects and see only what you pass in  
+✅ **Safe to share between threads**, including on free-threaded Python  
+✅ **CEL's strict types**: no implicit conversion between types  
+✅ **Optional values, `cel.bind()` and two-variable macros**  
+✅ **[Extended standard library](reference/standard-library.md)**: `strings`, `math`, `lists`, `sets`, `encoders`  
 
 ## Why Python CEL?
 
 ### 🚀 **Performance**
 Built on Rust with PyO3 - evaluate expressions in **microseconds**, not milliseconds.
 
-| Expression Type | Evaluation Time | Throughput | vs Pure Python |
-|-----------------|----------------|------------|----------------|
-| **Simple** (`x + y * 2`) | 5-15 μs | 50,000+ ops/sec | **~10x faster** |
-| **Complex** (multi-condition policies) | 15-40 μs | 25,000+ ops/sec | **~20x faster** |
-| **Function calls** (with custom Python functions) | 20-50 μs | 20,000+ ops/sec | **~5x faster** |
-| *Pure Python equivalent* | *100-800 μs* | *1,000-10,000 ops/sec* | *baseline* |
+| Expression | `evaluate()` | `compile()` once, then `execute()` |
+|------------|--------------|------------------------------------|
+| `x + y * 2` | 10 μs | 0.5 μs |
+| `user.role == 'admin' && user.active` | 17 μs | 3 μs |
+| `triple(x)`, a Python function on a `Context` | 8 μs | 0.3 μs |
+| `size(items)`, a dict with a 1,000-item list | 98 μs | 86 μs |
 
-*Performance varies by hardware. See `examples/performance/compile_execute_benchmark.py` to run your own benchmarks.*
+*Measured on one Linux x86-64 machine with Python 3.12; yours will differ. Run
+`examples/performance/compile_execute_benchmark.py` to get your own numbers.*
+
+Parsing is most of the cost of a short expression, so compile expressions you use
+more than once. A dict is converted to CEL values on every call, which is what the last
+row shows; a [`Context`](reference/python-api.md#context) is converted once.
 
 ### 🛡️ **Safety**
-Safe by Design: Built on a memory-safe Rust core. The non-Turing complete nature of CEL prevents infinite loops, and comprehensive error handling traps evaluation errors as Python exceptions.
+Expressions can't loop forever, cause side effects, or reach anything you don't pass in, and failures surface as Python exceptions. If you evaluate expressions from people you don't trust, also [limit their size and running time](how-to-guides/error-handling.md#untrusted-expressions).
 
-### 🎯 **Production Ready**
-450+ tests, comprehensive CLI, type safety, and high CEL spec compliance.
+### 🎯 **Tested**
+More than 650 tests run on Python 3.11 to 3.14 and on free-threaded 3.14. They include the Python examples in this documentation.
 
 ### 🚀 **Up to Date**
-Built on cel-rust 0.14 — tracks upstream improvements in correctness and performance.
+Built on cel-rust 0.16 — tracks upstream improvements in correctness and performance.
 
 ### 🔧 **Developer Friendly**
-Dual interfaces (Python API + CLI), rich error messages, extensive documentation, and full IDE support.
+A Python API with type stubs, a CLI with a REPL, and error messages that name the operation and types involved.
 
 ## How It Works
 
@@ -160,11 +165,10 @@ graph LR
 
 **Why This Architecture?**
 
-- **🚀 Speed**: Rust's zero-cost abstractions deliver microsecond-level performance
-- **🛡️ Safety**: Memory-safe Rust prevents crashes and security vulnerabilities  
-- **🔧 Ergonomics**: PyO3 provides seamless Python integration with automatic type conversion
-- **📦 Distribution**: Single wheel package with no external dependencies  
-- **⚡ Concurrency**: No GIL-blocking — safe concurrent evaluation across threads  
+- **🚀 Speed**: Parsing and evaluation run in compiled code
+- **🔧 Ergonomics**: PyO3 converts values between Python and CEL automatically
+- **📦 Distribution**: Prebuilt wheels, so installing needs no Rust toolchain on [supported platforms](getting-started/installation.md#platform-issues)
+- **⚡ Concurrency**: Parsing longer expressions releases the GIL. Evaluation holds it, except on free-threaded Python, where threads evaluate in parallel
 
 ## Installation
 
@@ -199,7 +203,7 @@ print("✓ Access control policies working correctly")  # → ✓ Access control
 
 Simple, readable policies that handle complex business logic.
 
-→ [Learn Enterprise-Grade Access Control](how-to-guides/access-control-policies.md)
+→ [Learn more about access control](how-to-guides/access-control-policies.md)
 
 ## Next Steps
 
@@ -216,7 +220,7 @@ Simple, readable policies that handle complex business logic.
 🛠️ **Solve Problems:**
 - [**Access Control Policies**](how-to-guides/access-control-policies.md) - Permission systems
 - [**Business Logic & Data Transformation**](how-to-guides/business-logic-data-transformation.md) - Business rules
-- [**Dynamic Query Filters**](how-to-guides/dynamic-query-filters.md) - Build safe, dynamic queries
+- [**Dynamic Query Filters**](how-to-guides/dynamic-query-filters.md) - Combine user filters with security rules
 - [**Error Handling**](how-to-guides/error-handling.md) - Exceptions and safe-evaluation patterns
 
 ---

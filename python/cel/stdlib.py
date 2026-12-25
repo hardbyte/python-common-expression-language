@@ -1,16 +1,9 @@
 """Extended standard-library functions for CEL.
 
-The Rust ``cel`` crate that powers this package implements the CEL core
-specification (the ``has``/``all``/``exists``/``exists_one``/``map``/``filter``
-macros, the ``int``/``uint``/``double``/``string``/``bytes``/``timestamp``/
-``duration`` conversions, ``size``, and the string predicates
-``contains``/``startsWith``/``endsWith``/``matches``). It does **not** ship a
-number of functions that
-other CEL implementations — notably `cel-go <https://github.com/google/cel-go>`_
-and its extension libraries — make available.
-
-This module fills those gaps with pure-Python implementations, registered as
-ordinary CEL functions. They are grouped into libraries that mirror cel-go:
+:func:`cel.evaluate` and :func:`cel.compile` provide the functions and macros of the
+CEL specification. This module adds functions from the extension libraries of
+`cel-go <https://github.com/google/cel-go>`_, and a few aggregation helpers. They are
+implemented in Python and registered as ordinary CEL functions, in these libraries:
 
 ========== ================================================================
 Library    Functions
@@ -35,8 +28,7 @@ be called either as a method (``"hello".charAt(1)``) or as a free function
 (``charAt("hello", 1)``). Namespaced functions such as ``math.greatest`` are
 called with their dotted name.
 
-These functions are **opt-in**: :func:`cel.evaluate` and :func:`cel.compile`
-expose only the Rust-native standard library by default. Use
+These functions are **opt-in**. Use
 :func:`add_stdlib_to_context` (or the ``cel`` command-line tool, which enables
 them automatically) to make them available.
 
@@ -59,17 +51,13 @@ Compatibility notes / known limitations versus cel-go:
   :func:`cel.evaluate` truncates ``duration("1ns")`` the same way). Keep uint
   arithmetic and nanosecond durations inside native CEL expressions.
 * ``min``/``max``/``sum`` are aggregation helpers rather than spec functions:
-  CEL itself has none, cel-go keeps only ``math.greatest``/``math.least``, and
-  cel-rust 0.14 deliberately dropped ``min``/``max`` from its default overloads.
+  CEL itself has none, and cel-go has only ``math.greatest``/``math.least``.
   The spellings here follow Kubernetes' CEL list library instead.
 * ``fold``/``reduce`` are **not** provided. They cannot be implemented as CEL
   functions, because a function receives evaluated arguments while a fold needs
-  its accumulator expression left unevaluated and re-bound per element. In
-  cel-rust the comprehension macros (``all``/``exists``/``map``/``filter``) are
-  expanded by the parser from a fixed table, so a ``fold`` macro has to be added
-  upstream: https://github.com/cel-rust/cel-rust
-* ``dyn()`` and ``type()`` are not provided here because cel-rust ships both
-  natively (``dyn`` since 0.14.1, ``type`` since 0.14.5). The native ``type()``
+  its accumulator expression left unevaluated and re-bound per element. That takes
+  a macro, and this package has no way to register macros from Python.
+* ``dyn()`` and ``type()`` are not provided here because they are built in. ``type()``
   returns a first-class CEL type value, so ``type(x) == int`` and
   ``type(1u) == uint`` work inside an expression; the value reaches Python as
   the type's name (``"int"``, ``"uint"``, ``"null_type"``, ...).

@@ -81,11 +81,15 @@ assert result == "Alice is 30 years old"  # → "Alice is 30 years old" (explici
 # evaluate('user.name + " is " + user.age')  # TypeError: can't add string + int
 # 
 # ✅ Always use explicit conversion for mixed types:
-# string(), int(), float(), double() functions
+# string(), int(), uint(), double(), bool() functions
 
 # Safe navigation with has()
 result = evaluate('has(user.profile.phone) ? user.profile.phone : "No phone"', {"user": user})
 assert result == "No phone"  # → "No phone" (safe field checking prevents errors)
+
+# The same with optional access
+result = evaluate('user.profile.?phone.orValue("No phone")', {"user": user})
+assert result == "No phone"  # → "No phone"
 
 print("✓ Context variables working correctly")
 ```
@@ -352,7 +356,7 @@ def evaluate_with_default(expression: str, context: dict = None, default = None)
     """Evaluate with fallback value on errors."""
     try:
         return evaluate(expression, context or {})
-    except (ValueError, TypeError, RuntimeError, KeyError, IndexError):
+    except (ValueError, TypeError, RuntimeError, LookupError, ArithmeticError):
         return default
 
 # Result-like pattern for detailed error information
@@ -371,6 +375,9 @@ def safe_evaluate(expression: str, context: dict = None):
         return (False, None, f"Type error: {e}")
     except RuntimeError as e:
         return (False, None, f"Runtime error: {e}")
+    except (LookupError, ArithmeticError) as e:
+        # Missing field or key, index out of range, overflow, division by zero
+        return (False, None, f"{type(e).__name__}: {e}")
 
 # Examples demonstrating idiomatic error handling
 context = {"age": 25, "name": "Alice"}
@@ -379,7 +386,7 @@ context = {"age": 25, "name": "Alice"}
 try:
     result = evaluate_expression('name + " is " + string(age)', context)
     assert result == "Alice is 25"  # → "Alice is 25"
-except (ValueError, TypeError, RuntimeError) as e:
+except (ValueError, TypeError, RuntimeError, LookupError, ArithmeticError) as e:
     print(f"Expression failed: {e}")
 
 # Fallback pattern for non-critical features
@@ -408,7 +415,7 @@ def validate_user_rules(rules: list[str], user_context: dict) -> dict[str, bool]
     for rule in rules:
         try:
             results[rule] = bool(evaluate_expression(rule, user_context))
-        except (ValueError, TypeError, RuntimeError, KeyError, IndexError):
+        except (ValueError, TypeError, RuntimeError, LookupError, ArithmeticError):
             results[rule] = False  # Invalid rules are considered failed
     return results
 

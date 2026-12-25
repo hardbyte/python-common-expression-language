@@ -4,7 +4,7 @@ Getting Python CEL up and running is quick and easy.
 
 ## Requirements
 
-- **Python 3.11+** (required for compiled wheels)
+- **Python 3.11+**, including the free-threaded build of Python 3.14
 - **pip** or **uv** package manager
 
 ## Install from PyPI
@@ -85,9 +85,9 @@ uv run maturin develop
 
 Pre-built wheels are available for:
 
-- **Linux**: x86_64, aarch64
+- **Linux** (glibc): x86_64, x86, aarch64, armv7, ppc64le, s390x
 - **macOS**: x86_64, ARM64 (Apple Silicon)
-- **Windows**: x86_64
+- **Windows**: x64, x86
 
 If your platform isn't supported, the package will try to build from source, which requires Rust to be installed.
 
@@ -98,7 +98,7 @@ After installation, you get:
 
 - **`cel` module**: Python library for embedding in your applications
 - **`cel` command**: CLI tool for interactive use and scripting
-- **All dependencies**: Rich, Typer, Pygments for CLI functionality
+- **Dependencies of the CLI**: Typer, Rich, prompt-toolkit and Pygments
 
 ## Next Steps
 
