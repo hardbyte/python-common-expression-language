@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `add_variable`, `add_function` or `update` waits for it. Mutating a `Context`
   from two threads at once raises `RuntimeError` on a free-threaded interpreter;
   build a context before sharing it, or guard mutation with a lock.
+- Python values converted to CEL may nest at most 128 levels deep. Values nested
+  deeper, or that contain themselves, raise `ValueError` when passed as context
+  and `RuntimeError` when returned from a Python function.
 
 ### Fixed
 
