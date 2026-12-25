@@ -833,10 +833,9 @@ impl RustyPyType<'_> {
                     let value = py_optional.to_cel_value();
                     // The contents were converted earlier, with their own depth
                     // count, so measure them against what is left at this level.
-                    if nests_within(&value, MAX_CONVERSION_DEPTH - depth) {
-                        Ok(value)
-                    } else {
-                        Err(CelError::NestingTooDeep)
+                    match nesting_depth(&value, MAX_CONVERSION_DEPTH - depth, &mut HashMap::new()) {
+                        Some(_) => Ok(value),
+                        None => Err(CelError::NestingTooDeep),
                     }
                 } else if pyobject.is_none() {
                     Ok(Value::Null)
@@ -924,20 +923,44 @@ impl RustyPyType<'_> {
     }
 }
 
-/// Whether `value` nests containers and optionals at most `levels` deep.
+/// How many levels of containers and optionals `value` nests, or `None` if that
+/// is more than `limit`.
 ///
-/// Recurses at most `levels` deep itself, however deep `value` is.
-fn nests_within(value: &Value, levels: usize) -> bool {
-    let child_fits = |child: &Value| levels > 0 && nests_within(child, levels - 1);
+/// Recurses at most `limit` deep itself, however deep `value` is. `measured`
+/// remembers containers by address, so contents that are shared between several
+/// parents are walked once rather than once per path to them.
+fn nesting_depth(
+    value: &Value,
+    limit: usize,
+    measured: &mut HashMap<*const (), usize>,
+) -> Option<usize> {
+    let address = match value {
+        Value::List(items) => Arc::as_ptr(items).cast::<()>(),
+        Value::Map(map) => Arc::as_ptr(&map.map).cast::<()>(),
+        Value::Opaque(opaque) => Arc::as_ptr(opaque).cast::<()>(),
+        _ => return Some(0),
+    };
+    if let Some(&depth) = measured.get(&address) {
+        return (depth <= limit).then_some(depth);
+    }
+
+    let mut depth = 0;
+    let mut visit = |child: &Value| -> Option<()> {
+        let below = nesting_depth(child, limit.checked_sub(1)?, measured)?;
+        depth = depth.max(below + 1);
+        Some(())
+    };
     match value {
-        Value::List(items) => items.iter().all(child_fits),
-        Value::Map(map) => map.map.values().all(child_fits),
+        Value::List(items) => items.iter().try_for_each(&mut visit)?,
+        Value::Map(map) => map.map.values().try_for_each(&mut visit)?,
         Value::Opaque(opaque) => opaque
             .downcast_ref::<OptionalValue>()
             .and_then(|optional| optional.value())
-            .is_none_or(child_fits),
-        _ => true,
+            .map_or(Some(()), &mut visit)?,
+        _ => {}
     }
+    measured.insert(address, depth);
+    Some(depth)
 }
 
 /// Evaluate a Common Expression Language (CEL) expression.
