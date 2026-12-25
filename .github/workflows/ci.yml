@@ -139,11 +139,9 @@ jobs:
         platform:
           - runner: ubuntu-latest
             target: x86_64
-          # The action installs libatomic for x86, and the CentOS 7 mirrors that the
-          # manylinux2014 image fetches it from are gone.
-          - runner: ubuntu-latest
+          # Name resolution fails in the 32-bit build container on ubuntu-26.04 runners.
+          - runner: ubuntu-24.04
             target: x86
-            manylinux: '2_28'
           - runner: ubuntu-latest
             target: aarch64
           - runner: ubuntu-latest
@@ -163,7 +161,7 @@ jobs:
           target: ${{ matrix.platform.target }}
           args: --release --out dist --find-interpreter
           sccache: 'true'
-          manylinux: ${{ matrix.platform.manylinux || 'auto' }}
+          manylinux: auto
       - name: Upload wheels
         uses: actions/upload-artifact@v7
         with:
