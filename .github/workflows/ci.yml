@@ -120,8 +120,11 @@ jobs:
         platform:
           - runner: ubuntu-latest
             target: x86_64
+          # The action installs libatomic for x86, and the CentOS 7 mirrors that the
+          # manylinux2014 image fetches it from are gone.
           - runner: ubuntu-latest
             target: x86
+            manylinux: '2_28'
           - runner: ubuntu-latest
             target: aarch64
           - runner: ubuntu-latest
@@ -141,7 +144,7 @@ jobs:
           target: ${{ matrix.platform.target }}
           args: --release --out dist --find-interpreter
           sccache: 'true'
-          manylinux: auto
+          manylinux: ${{ matrix.platform.manylinux || 'auto' }}
       - name: Upload wheels
         uses: actions/upload-artifact@v7
         with:
@@ -184,10 +187,13 @@ jobs:
         platform:
           - runner: macos-latest
             target: x86_64
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64
     steps:
       - uses: actions/checkout@v7
+      - name: Set ARM64 deployment target
+        if: matrix.platform.target == 'aarch64'
+        run: echo 'MACOSX_DEPLOYMENT_TARGET=11.0' >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
