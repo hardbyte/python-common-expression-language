@@ -7,13 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
+Moves to version 0.16.1 of the `cel` crate, which changes the results of some
+expressions, adds free-threaded wheels, and limits how long a chain of operators
+can be. Read "Changed" before upgrading.
+
 ### Added
 
 - **Free-threaded Python.** The test suite runs on the free-threaded build of
   Python 3.14 (`python3.14t`), and free-threaded wheels ship for Linux, macOS and
   Windows x64. Importing `cel` leaves the GIL disabled
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
-
 - New built-ins from the `cel` crate: `bool()`, `string(bool)`, `int(timestamp)`,
   `timestamp(int)`, `matches(string, pattern)` as a function, and an optional time
   zone argument for timestamp accessors, as in `t.getHours("Australia/Sydney")`.
@@ -28,9 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a 4-core machine, with single-threaded cost unchanged. Executing a compiled
   program still holds the GIL
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
+- Macros such as `map` and `filter` run faster: filtering a 100-item list took about
+  a sixth of the time in a local benchmark.
 
 ### Changed
 
+- Each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]` now counts
+  towards the parser's nesting limit of 96, so longer chains raise `ValueError`.
+  Join long strings with a function or a list instead. Chains of `&&` and `||`
+  are not affected.
 - `Program` and `OptionalValue` are immutable; attributes can no longer be
   assigned on them.
 - One `Context` may be evaluated against from many threads at once, and
@@ -63,15 +74,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cel` crate 0.14.5 to 0.16.1.
 - PyO3 0.29 to 0.30.
 - Building from the sdist requires maturin 1.14 or later and Rust 1.85 or later.
-
-## [0.10.2] - 2026-12-25
-
-### Changed
-
-- Each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]` now counts
-  towards the parser's nesting limit of 96, so longer chains raise `ValueError`.
-  Join long strings with a function or a list instead. Chains of `&&` and `||`
-  are not affected.
 
 ## [0.10.1] - 2026-12-25
 
