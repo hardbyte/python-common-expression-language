@@ -44,6 +44,10 @@ class Context:
         """Add a function to the context."""
         ...
 
+    def _add_stdlib_function(self, name: str, function: Callable[..., Any]) -> None:
+        """Add a function of cel.stdlib, which calls the native version where there is one."""
+        ...
+
     def set_variable_resolver(self, resolver: Callable[[str], Any]) -> None:
         """Register a callback for lazy variable resolution.
 

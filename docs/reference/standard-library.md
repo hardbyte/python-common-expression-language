@@ -68,6 +68,35 @@ assert cel.evaluate('"hello".charAt(0)', ctx) == "h"
 assert cel.evaluate('charAt("hello", 0)', ctx) == "h"
 ```
 
+## Native and Python functions
+
+Most of these functions run in Rust, from the `cel` crate, without calling Python. They
+keep the difference between `int` and `uint`, and the nanoseconds of a duration:
+
+```python
+import cel
+from cel.stdlib import add_stdlib_to_context
+
+ctx = cel.Context()
+add_stdlib_to_context(ctx)
+
+assert cel.evaluate("type(math.abs(5u)) == uint", ctx) is True
+assert cel.evaluate("[2u, 1u].sort()[0] + 1u", ctx) == 2
+```
+
+A Python version runs instead in two cases:
+
+- For `sum`, `first`, `last`, and `contains` on lists and maps, which the crate does not
+  have.
+- When the crate has no version for the types of the arguments, as in
+  `[2.5, 1].sort()`, `max("a", "b")` or `math.floor(3)`.
+
+In Python a `uint` becomes an `int`, and a duration is a `datetime.timedelta`, which holds
+microseconds.
+
+`add_function()` replaces a function of the same name, native or not, if you call it
+after `add_stdlib_to_context()`.
+
 ## Libraries
 
 ### core
@@ -110,16 +139,10 @@ assert cel.evaluate('sum([duration("1h"), duration("30m")]) == duration("90m")',
     rejected instead of counting as `1`/`0`, and numbers cannot be mixed with
     durations.
 
-!!! warning "`uint` and nanosecond durations cross the Python boundary lossily"
-    These functions are Python callbacks, so their results come back through
-    Python's type system. A sum of `uint` values returns an `int` — Python has one
-    integer type — so `sum([1u, 2u]) + 1u` raises a no-such-overload `TypeError`
-    even though the native `[1u, 2u][0] + 1u` works. Durations are carried by
-    `datetime.timedelta`, which is microsecond-resolution, so sub-microsecond
-    durations are rounded before any function sees them (`cel.evaluate('duration("1ns")')`
-    already returns `timedelta(0)`). Keep `uint` arithmetic and nanosecond
-    durations in native CEL expressions. This applies to every function in
-    `cel.stdlib`, not just the aggregations.
+!!! warning "`sum` turns `uint` into `int`"
+    `sum` runs in Python, which has one integer type, so `sum([1u, 2u])` is an `int`
+    and `sum([1u, 2u]) + 1u` raises `TypeError`. Convert the result with
+    `uint(sum(...))`. See [Native and Python functions](#native-and-python-functions).
 
 !!! warning "No `fold` or `reduce`"
     General folds cannot be expressed as CEL functions: a function receives its
@@ -224,6 +247,8 @@ assert cel.evaluate("[3, 1, 2].sort()", ctx) == [1, 2, 3]
 assert cel.evaluate("lists.range(3)", ctx) == [0, 1, 2]
 ```
 
+`lists.range` creates at most 1,000,000 elements, and raises `RuntimeError` for more.
+
 `first` and `last` return CEL optional values, so combine them with the
 optional member methods:
 
@@ -245,9 +270,8 @@ assert cel.evaluate("[].first().orValue(-1)", ctx) == -1
 
 ## Registering your own functions
 
-`cel.stdlib` is built on the ordinary custom-function API, so you can register
-your own functions the same way. A function registered under one name is
-callable both as `f(x)` and `x.f()`:
+Register your own functions with `add_function()`. Like those above, a function
+registered under one name is callable both as `f(x)` and `x.f()`:
 
 ```python
 import cel
