@@ -603,7 +603,7 @@ context = {"int_val": 10, "float_val": 2.5}
 try:
     evaluate("int_val * float_val", context)
 except TypeError as e:
-    assert "overload" in str(e).lower() or "Unsupported multiplication operation" in str(e)
+    assert "overload" in str(e).lower() or "unsupported operation" in str(e).lower()
     print(f"Context type mixing error: {e}")
 
 # To fix mixed arithmetic, use consistent types:

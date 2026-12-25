@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Windows x64. Importing `cel` leaves the GIL disabled
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
 
+- New built-ins from the `cel` crate: `bool()`, `string(bool)`, `int(timestamp)`,
+  `timestamp(int)`, `matches(string, pattern)` as a function, and an optional time
+  zone argument for timestamp accessors, as in `t.getHours("Australia/Sydney")`.
+- Lists and maps can be indexed with a whole-number double, and maps with an int or
+  uint whichever the key is.
+
 ### Performance
 
 - **Parsing no longer holds the GIL.** `compile()`, and the parse inside
@@ -32,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `add_variable`, `add_function` or `update` waits for it. Mutating a `Context`
   from two threads at once raises `RuntimeError` on a free-threaded interpreter;
   build a context before sharing it, or guard mutation with a lock.
+- `size()` of a string counts characters, not UTF-8 bytes: `size("é")` is 1.
+- `string()` of a duration gives seconds (`"5400s"`, was `"1h30m0s"`), and of a
+  timestamp ends in `Z` (was `+00:00`).
+- A map literal that repeats a key raises `ValueError`. The last value used to win.
+- `Program.variables()` and `references()` leave out the variables that macros such
+  as `map` and `filter` bind.
+- Calling a built-in with argument types it does not accept raises `TypeError`. For
+  many built-ins it was `RuntimeError`, saying the function was undefined.
+- `TypeError` messages for mixed-type arithmetic name the operator and both types,
+  and for a non-boolean `? :` condition name the type found.
+- Ordering comparisons with NaN are false instead of raising `TypeError`.
 
 ### Fixed
 
@@ -43,8 +60,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Updated
 
+- `cel` crate 0.14.5 to 0.16.1.
 - PyO3 0.29 to 0.30.
 - Building from the sdist requires maturin 1.14 or later and Rust 1.85 or later.
+
+## [0.10.2] - 2026-12-25
+
+### Changed
+
+- Each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]` now counts
+  towards the parser's nesting limit of 96, so longer chains raise `ValueError`.
+  Join long strings with a function or a list instead. Chains of `&&` and `||`
+  are not affected.
 
 ## [0.10.1] - 2026-12-25
 

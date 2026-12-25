@@ -84,10 +84,10 @@ class TestCelCompliantBooleanOperations:
         assert evaluate("false ? 'yes' : 'no'") == "no"
 
         # Non-boolean conditions should fail
-        with pytest.raises(TypeError, match="No such overload"):
+        with pytest.raises(TypeError, match="want 'bool'"):
             evaluate("42 ? 'yes' : 'no'")
 
-        with pytest.raises(TypeError, match="No such overload"):
+        with pytest.raises(TypeError, match="want 'bool'"):
             evaluate("'string' ? 'yes' : 'no'")
 
     def test_boolean_comparisons_work_correctly(self):

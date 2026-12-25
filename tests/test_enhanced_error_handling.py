@@ -46,7 +46,7 @@ class TestEnhancedErrorHandling:
             cel.evaluate("[1,2,3].map(x, x * 2.0)", {})
 
         error_msg = str(exc_info.value)
-        assert "overload" in error_msg.lower() or "multiplication" in error_msg.lower()
+        assert "Unsupported operation: int * float" in error_msg
         assert "int(" in error_msg or "double(" in error_msg or "uint(" in error_msg
 
     def test_unsupported_addition_type_error(self):

@@ -26,7 +26,7 @@ except ValueError as e:
     assert "Failed to parse expression" in str(e)
 ```
 
-Malformed input (unclosed quotes, mixed quote types, invalid syntax) raises `ValueError` cleanly — the library never panics or crashes the process.
+Malformed input (unclosed quotes, mixed quote types, invalid syntax) raises `ValueError`. So does an expression nested too deeply, see [Untrusted expressions](#untrusted-expressions).
 
 ### `RuntimeError` — variable and function errors
 
@@ -88,6 +88,24 @@ assert safe_evaluate("1 + + 2") is None             # parse error
 assert safe_evaluate("missing", {}) is None         # undefined variable
 assert safe_evaluate("1 + 'oops'") is None          # type error
 ```
+
+## Untrusted expressions
+
+An expression may nest at most 96 levels deep. Brackets count, and so does each operator in a chain such as `a + b + c`, `a.b.c` or `a[0][1]`. Chains of `&&` and `||`, and the number of items in a list or map, are not limited. Past the limit, parsing raises `ValueError`:
+
+```python
+import pytest
+from cel import evaluate
+
+with pytest.raises(ValueError, match="Recursion limit"):
+    evaluate(" + ".join(["1"] * 200))
+```
+
+Nothing limits how long an expression runs. Nested macros multiply, so `list.all(x, list.all(y, ...))` can keep a CPU busy for hours from a few hundred characters, and evaluation holds the GIL. For expressions you don't trust:
+
+- reject long expressions before parsing them
+- evaluate in a separate process that you can kill after a timeout
+- keep the default thread stack size, or at least 1 MiB
 
 ## Defensive expression patterns
 

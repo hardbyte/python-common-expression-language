@@ -79,12 +79,12 @@ class TestMixedArithmetic:
 
     def test_mixed_int_uint_multiplication_fails(self):
         """Mixed int/uint multiplication raises TypeError per CEL spec."""
-        with pytest.raises(TypeError, match="overload|Unsupported"):
+        with pytest.raises(TypeError, match="signed and unsigned"):
             cel.evaluate("3 * 2u")
 
     @pytest.mark.xfail(
         reason=(
-            "Mixed signed/unsigned arithmetic still unsupported in cel 0.14.5, and CEL has "
+            "Mixed signed/unsigned arithmetic still unsupported in cel 0.16.1, and CEL has "
             "no implicit numeric coercion, so this may never change"
         ),
         strict=False,
@@ -136,12 +136,12 @@ class TestMapFunctionImprovements:
 
     def test_map_mixed_arithmetic_currently_fails(self):
         """map() with mixed int/float arithmetic raises TypeError per CEL spec."""
-        with pytest.raises(TypeError, match="overload|Unsupported"):
+        with pytest.raises(TypeError, match="int \\* float"):
             cel.evaluate("[1, 2, 3].map(x, x * 2.0)")
 
     @pytest.mark.xfail(
         reason=(
-            "map() with mixed int/double arithmetic still unsupported in cel 0.14.5; CEL "
+            "map() with mixed int/double arithmetic still unsupported in cel 0.16.1; CEL "
             "requires an explicit double(x)/int(x) conversion"
         ),
         strict=False,
@@ -222,7 +222,7 @@ class TestLogicalOperatorBehavior:
         assert cel.evaluate("false ? 42 : 0") == 0
 
         # Non-boolean condition fails as expected
-        with pytest.raises(TypeError, match="No such overload"):
+        with pytest.raises(TypeError, match="want 'bool'"):
             cel.evaluate("42 ? true : false")
 
 

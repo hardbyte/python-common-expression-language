@@ -100,7 +100,7 @@ class TestCore:
         # boundary; the sum is correct but comes back as an int, which means uint
         # arithmetic on the result has no overload. Documented in cel.stdlib.
         assert ev("sum([1u, 2u])", ctx) == 3
-        with pytest.raises(TypeError, match="No such overload"):
+        with pytest.raises(TypeError, match="signed and unsigned"):
             ev("sum([1u, 2u]) + 1u", ctx)
 
     def test_sum_of_durations_is_microsecond_resolution(self, ctx):

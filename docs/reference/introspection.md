@@ -17,14 +17,14 @@ assert program.variables() == ["min_age", "roles", "user"]
 ```
 
 Only the *root* identifier of a field access is a variable — `user.age`
-references `user`, not `age`. Names bound by comprehension macros are reported
-as variables because they appear as identifiers:
+references `user`, not `age`. Names bound by comprehension macros are
+left out, because the context does not supply them:
 
 ```python
 import cel
 
-program = cel.compile("[1, 2, 3].map(x, x * 2)")
-assert "x" in program.variables()
+program = cel.compile("items.map(x, x * 2)")
+assert program.variables() == ["items"]
 ```
 
 ## `Program.functions()`

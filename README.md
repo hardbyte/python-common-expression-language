@@ -6,7 +6,7 @@
 
 **Fast, Safe, and Expressive evaluation of Google's Common Expression Language (CEL) in Python, powered by Rust.**
 
-The Common Expression Language (CEL) is a non-Turing complete language designed for simplicity, speed, and safety. This Python package wraps the Rust implementation [cel](https://crates.io/crates/cel) v0.14.5, providing microsecond-level expression evaluation with seamless Python integration.
+The Common Expression Language (CEL) is a non-Turing complete language designed for simplicity, speed, and safety. This Python package wraps the Rust implementation [cel](https://crates.io/crates/cel) v0.16.1, providing microsecond-level expression evaluation with seamless Python integration.
 
 ## 🚀 Use Cases
 
@@ -126,7 +126,7 @@ access_granted = evaluate(policy, context)  # True
 - ✅ **Extended Standard Library**: Optional `strings`, `math`, `sets`, `encoders` and `lists` extensions that mirror [cel-go](https://github.com/google/cel-go) (see `cel.stdlib`)
 - ✅ **Static Analysis**: Inspect the variables and functions an expression references before running it (`Program.references()`)
 - ✅ **CLI Tools**: Interactive REPL and batch processing capabilities
-- ✅ **Safety First**: Non-Turing complete, safe for untrusted expressions
+- ✅ **Safety First**: Non-Turing complete, no side effects, bounded nesting ([running untrusted expressions](https://python-common-expression-language.readthedocs.io/en/latest/how-to-guides/error-handling/#untrusted-expressions))
 
 ### Expression introspection
 
