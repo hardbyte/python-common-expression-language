@@ -36,7 +36,8 @@ flowchart LR
 - `src/lib.rs` - Main evaluation engine and type conversions
 - `src/context.rs` - Context management and Python function integration  
 - `python/cel/` - Python module structure and CLI
-- `python/cel/stdlib.py` - Extended standard library, in Python
+- `python/cel/stdlib.py` - Extended standard library: names, libraries and Python versions
+- `src/stdlib.rs` - Runs the native versions of those functions where the crate has them
 - `tests/` - Test suite, including the Python examples in `docs/`
 
 ### Dependencies
@@ -137,7 +138,8 @@ def test_mixed_arithmetic_expected_behavior():
 
 | Area | Status |
 |------|--------|
-| `strings`, `math`, `lists`, `sets` and `encoders` functions | The crate has native versions since 0.15 and 0.16. `cel.stdlib` still provides them in Python; moving to the native ones is open |
+| `sum`, `first`, `last`, and `contains` for lists and maps, in `cel.stdlib` | Written in Python; the crate has no such functions |
+| `format` and `sortBy` | In the crate, not exposed yet |
 | `network` functions (`ip()`, `cidr()`) | In the crate, not exposed: their values have no Python conversion yet |
 | Mixed arithmetic (`int + uint`, `int + double`) | Not supported. CEL has no implicit conversion, so this may never change |
 | `fold` / `reduce` | Not in the crate |

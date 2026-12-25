@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::PyDict;
 use pyo3::IntoPyObjectExt;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[pyo3::pyclass]
@@ -58,6 +58,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub struct Context {
     pub variables: HashMap<String, Value>,
     pub functions: HashMap<String, Py<PyAny>>,
+    /// The names in `functions` that `cel.stdlib` added, which call the native
+    /// implementation where there is one: see [`crate::stdlib`].
+    stdlib_functions: HashSet<String>,
     /// Optional Python callable for lazy variable resolution. Invoked with a
     /// variable name; returns the value (or None to fall through to `variables`).
     pub resolver: Option<Py<PyAny>>,
@@ -82,7 +85,12 @@ impl Context {
             environment.add_variable_from_value(name.clone(), value.clone());
         }
         for (name, function) in &self.functions {
-            crate::register_python_function(&mut environment, name, function.clone_ref(py));
+            let function = function.clone_ref(py);
+            if self.stdlib_functions.contains(name) {
+                crate::stdlib::register(&mut environment, name, function);
+            } else {
+                crate::python_function::register_python(&mut environment, name, function);
+            }
         }
         environment
     }
@@ -198,6 +206,7 @@ impl Context {
         let mut context = Context {
             variables: HashMap::new(),
             functions: HashMap::new(),
+            stdlib_functions: HashSet::new(),
             resolver: None,
             cel: Mutex::new(None),
         };
@@ -279,6 +288,17 @@ impl Context {
     ///     >>> # Note: This would need proper error handling in practice
     fn add_function(&mut self, name: String, function: Py<PyAny>) {
         self.invalidate();
+        self.stdlib_functions.remove(&name);
+        self.functions.insert(name, function);
+    }
+
+    /// Registers a function of `cel.stdlib`, for `add_stdlib_to_context()`.
+    ///
+    /// Calls use cel's native implementation where it has one for the argument
+    /// types, and `function` otherwise.
+    fn _add_stdlib_function(&mut self, name: String, function: Py<PyAny>) {
+        self.invalidate();
+        self.stdlib_functions.insert(name.clone());
         self.functions.insert(name, function);
     }
 
@@ -526,6 +546,7 @@ impl Context {
             if value.is_callable() {
                 // Value is a function, add it to the functions hashmap
                 let py_function = value.unbind();
+                self.stdlib_functions.remove(&key);
                 self.functions.insert(key, py_function);
             } else {
                 // Value is a variable, add it to the variables hashmap

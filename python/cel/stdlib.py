@@ -2,8 +2,8 @@
 
 :func:`cel.evaluate` and :func:`cel.compile` provide the functions and macros of the
 CEL specification. This module adds functions from the extension libraries of
-`cel-go <https://github.com/google/cel-go>`_, and a few aggregation helpers. They are
-implemented in Python and registered as ordinary CEL functions, in these libraries:
+`cel-go <https://github.com/google/cel-go>`_, and a few aggregation helpers, in these
+libraries:
 
 ========== ================================================================
 Library    Functions
@@ -28,6 +28,12 @@ be called either as a method (``"hello".charAt(1)``) or as a free function
 (``charAt("hello", 1)``). Namespaced functions such as ``math.greatest`` are
 called with their dotted name.
 
+A function added with :func:`add_stdlib_to_context` runs the ``cel`` crate's own
+implementation when the crate has one for the types of the arguments, and the Python one
+in this module otherwise. The crate has no ``sum``, ``first`` or ``last``, and its
+``contains`` is for strings only. The functions in this module can also be called from Python, or registered
+one at a time with ``Context.add_function()``; CEL then always runs the Python one.
+
 These functions are **opt-in**. Use
 :func:`add_stdlib_to_context` (or the ``cel`` command-line tool, which enables
 them automatically) to make them available.
@@ -37,19 +43,19 @@ Compatibility notes / known limitations versus cel-go:
 * The cel-go ``strings.format`` and ``strings.quote`` verbs are only partially
   covered: ``strings.quote`` performs CEL-style escaping but ``strings.format``
   is not implemented.
-* ``distinct``/``sort`` and the ``sets`` functions compare elements with
-  Python equality, which treats ``True == 1`` and ``False == 0``. Lists that
-  mix booleans with the integers ``0``/``1`` may therefore behave differently
-  from a spec-strict CEL implementation, which keeps the types distinct.
-* Every function here runs as a Python callback, so results are converted back
-  through Python's type system. Two CEL types survive that round trip lossily:
+* The Python functions compare elements with Python equality, which treats
+  ``True == 1`` and ``False == 0``, so ``[true].contains(1)`` is true.
+* When a function runs in Python, its arguments and result are converted through
+  Python's type system. Two CEL types survive that round trip lossily:
   ``uint`` returns as ``int`` (Python has a single integer type), which means
   ``sum([1u, 2u]) + 1u`` raises a no-such-overload ``TypeError`` where the native
   ``[1u, 2u][0] + 1u`` succeeds; and ``duration`` is carried by
   :class:`datetime.timedelta`, whose resolution is microseconds, so sub-microsecond
   durations are rounded before a function ever sees them (plain
-  :func:`cel.evaluate` truncates ``duration("1ns")`` the same way). Keep uint
-  arithmetic and nanosecond durations inside native CEL expressions.
+  :func:`cel.evaluate` truncates ``duration("1ns")`` the same way).
+* ``sort`` also accepts lists that mix number types, and lists of lists, which cel-go
+  rejects. ``math.greatest`` and ``math.least`` also accept strings.
+* ``lists.range`` creates at most 1,000,000 elements.
 * ``min``/``max``/``sum`` are aggregation helpers rather than spec functions:
   CEL itself has none, and cel-go has only ``math.greatest``/``math.least``.
   The spellings here follow Kubernetes' CEL list library instead.
@@ -137,9 +143,8 @@ def sum_(*args: Any) -> Any:
     cannot be mixed with durations, because CEL has no implicit conversion
     between those types.
 
-    Two consequences of running inside a Python callback apply here as they do to
-    every function in this module — see the module docstring: a sum of ``uint``
-    values comes back as an ``int``, and durations are microsecond-resolution.
+    There is no native ``sum``, so a sum of ``uint`` values comes back as an ``int``,
+    and durations are microsecond-resolution. See the module docstring.
     """
     items = _flatten_args(args)
     if not items:
@@ -616,6 +621,9 @@ STDLIB_FUNCTIONS: dict[str, Callable[..., Any]] = {
 def add_stdlib_to_context(context: Any, extensions: list[str] | None = None) -> None:
     """Register the extended standard-library functions on a CEL context.
 
+    Replaces functions already registered under the same names. A function added
+    afterwards with ``context.add_function()`` replaces the one from this module.
+
     Args:
         context: A :class:`cel.Context` to register functions on.
         extensions: Optional list of extension library names to add (any of
@@ -642,4 +650,4 @@ def add_stdlib_to_context(context: Any, extensions: list[str] | None = None) -> 
 
     for library in libraries:
         for name, func in library.items():
-            context.add_function(name, func)
+            context._add_stdlib_function(name, func)

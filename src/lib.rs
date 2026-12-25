@@ -1,12 +1,12 @@
 mod context;
+mod python_function;
+mod stdlib;
 
 use ::cel::common::value::CowVal;
 use ::cel::context::VariableResolver;
 use ::cel::extensions;
 use ::cel::objects::{Key, OptionalValue, TryIntoValue};
-use ::cel::{
-    Context as CelContext, Env, ExecutionError, FunctionContext, Interrupt, Program, Value,
-};
+use ::cel::{Context as CelContext, Env, ExecutionError, Interrupt, Program, Value};
 use log::warn;
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyOverflowError, PyRuntimeError, PyTimeoutError, PyTypeError,
@@ -52,10 +52,6 @@ static STDLIB_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
 fn stdlib_env() -> Arc<Env> {
     STDLIB_ENV.clone()
 }
-
-/// An environment that declares nothing, used while registering functions. See
-/// [`register_python_function`].
-static EMPTY_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| Arc::new(Env::default()));
 
 /// Builds a fresh execution environment backed by the shared standard library.
 pub(crate) fn new_environment() -> CelContext<'static, 'static> {
@@ -558,92 +554,6 @@ impl VariableResolver for PyVariableResolver {
                 None
             }
         }
-    }
-}
-
-/// Registers a Python callable as the CEL function `function_name` on `environment`.
-///
-/// The wrapper takes the raw `FunctionContext` (rather than the `Arguments`
-/// extractor) so that method-call syntax works: when an expression calls
-/// `target.func(a, b)`, CEL puts `target` in `ftx.this` and `[a, b]` in
-/// `ftx.args`. Prepending `this` to the argument list means the Python function
-/// receives `(target, a, b)`, so a Python function `f(x, y)` can be invoked as
-/// either `f(x, y)` or `x.f(y)` — matching CEL's "receiver call is sugar for a
-/// function call with the receiver as the first argument" semantics and the way
-/// the standard library extensions (e.g. `list.contains(x)`, `"s".charAt(i)`)
-/// are written.
-///
-/// A function may share its name with a built-in: the built-in's own overloads
-/// win, and the Python function handles every other argument type. That is how
-/// `cel.stdlib` adds `contains` for lists. `add_function` refuses such names, but
-/// evaluation still falls back to them, so functions are added while the context
-/// holds an environment that declares nothing.
-pub(crate) fn register_python_function(
-    environment: &mut CelContext<'_, '_>,
-    function_name: &str,
-    py_func: Py<PyAny>,
-) {
-    let func_name = function_name.to_string();
-    let env = replace_env(environment, EMPTY_ENV.clone());
-    let added = environment.add_function(
-        function_name,
-        move |ftx: &FunctionContext| -> Result<Value, ExecutionError> {
-            // Collect the CEL argument values: the method target (if this was a
-            // receiver-style call) first, then the explicit arguments.
-            let mut cel_args: Vec<Value> = Vec::with_capacity(ftx.args.len() + 1);
-            if let Some(this) = &ftx.this {
-                cel_args.push(this.as_ref().try_into()?);
-            }
-            for arg in ftx.args.iter() {
-                cel_args.push(arg.as_ref().try_into()?);
-            }
-
-            Python::attach(|py| {
-                let mut py_args = Vec::with_capacity(cel_args.len());
-                for cel_value in cel_args {
-                    let py_arg = RustyCelType(cel_value)
-                        .into_pyobject(py)
-                        .map_err(|e| ExecutionError::FunctionError {
-                            function: func_name.clone(),
-                            message: format!("Failed to convert argument to Python: {e}"),
-                        })?
-                        .into_any()
-                        .unbind();
-                    py_args.push(py_arg);
-                }
-
-                let py_args_tuple =
-                    PyTuple::new(py, py_args).map_err(|e| ExecutionError::FunctionError {
-                        function: func_name.clone(),
-                        message: format!("Failed to create arguments tuple: {e}"),
-                    })?;
-
-                let py_result = py_func.call1(py, py_args_tuple).map_err(|e| {
-                    warn!("Python function '{}' failed: {}", func_name, e);
-                    ExecutionError::FunctionError {
-                        function: func_name.clone(),
-                        message: format!("Python function call failed: {e}"),
-                    }
-                })?;
-
-                RustyPyType(py_result.bind(py))
-                    .try_into_value()
-                    .map_err(|e| ExecutionError::FunctionError {
-                        function: func_name.clone(),
-                        message: format!("Failed to convert Python result to CEL value: {e}"),
-                    })
-            })
-        },
-    );
-    replace_env(environment, env);
-    debug_assert!(added.is_ok(), "an empty environment declares no overloads");
-}
-
-/// Swaps the [`Env`] of a root context, returning the previous one.
-fn replace_env(environment: &mut CelContext<'_, '_>, env: Arc<Env>) -> Arc<Env> {
-    match environment {
-        CelContext::Root { env: current, .. } => std::mem::replace(current, env),
-        _ => unreachable!("functions are only registered on root contexts"),
     }
 }
 

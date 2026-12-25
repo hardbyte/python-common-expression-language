@@ -42,6 +42,9 @@ can be. Read "Changed" before upgrading.
   on a 4-core machine, with single-threaded cost unchanged. Executing a compiled
   program still holds the GIL
   ([#45](https://github.com/hardbyte/python-common-expression-language/issues/45)).
+- Most functions added by `cel.stdlib.add_stdlib_to_context()` run in Rust instead of
+  Python: string and list functions took between a third and a ninth of the time in a
+  local benchmark, and short `math` calls about two thirds.
 - Macros such as `map` and `filter` run faster: filtering a 100-item list took about
   a sixth of the time in a local benchmark.
 
@@ -71,6 +74,18 @@ can be. Read "Changed" before upgrading.
 - `TypeError` messages for mixed-type arithmetic name the operator and both types,
   and for a non-boolean `? :` condition name the type found.
 - "No such overload" messages name the function and the argument types.
+- The functions from `cel.stdlib.add_stdlib_to_context()` follow cel-go more closely now
+  that most run in Rust:
+    - A `uint` stays a `uint`, so `math.abs(5u) + 1u` works and `math.abs(5u) + 1`
+      raises `TypeError`.
+    - `distinct` and the `sets` functions no longer treat `true` as equal to `1`.
+    - `indexOf` and `lastIndexOf` raise if the offset is the length of the string.
+    - `lists.range` raises for a negative size, and for more than 1,000,000 elements.
+    - `min`, `max`, `math.greatest`, `math.least` and `sort` raise `TypeError` when they
+      compare NaN.
+    - `base64.decode` accepts input without padding.
+    - `math.abs` of the smallest `int` raises instead of returning a value out of range.
+    - Some errors have different messages, or are `TypeError` instead of `RuntimeError`.
 - Ordering comparisons with NaN are false instead of raising `TypeError`.
 - `all` and `exists` ignore an error from one element if another element decides the
   result, as the CEL specification requires.

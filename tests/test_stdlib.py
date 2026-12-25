@@ -1,10 +1,4 @@
-"""
-Tests for cel.stdlib module - Python implementations of missing CEL functions.
-
-These are Python-side implementations of CEL functions that are not yet available
-in the upstream cel-rust library. When upstream adds these functions, we should
-remove our implementations and use the native versions instead.
-"""
+"""Tests for cel.stdlib: the Python functions, and adding them to a context."""
 
 import cel
 import pytest
@@ -163,47 +157,16 @@ class TestSubstringDocumentation:
         assert result == "thon"
 
 
-class TestUpstreamDetection:
-    """
-    Detection tests for upstream cel-rust implementations.
+class TestOptIn:
+    """The functions are not available until a context opts in."""
 
-    These tests verify that we're still using our Python wrappers.
-    When these tests start failing, it means upstream has added native support
-    and we should switch to using the upstream implementation.
-    """
-
-    def test_substring_not_in_upstream(self):
-        """
-        Test that substring() is not natively available in cel-rust.
-
-        When this test FAILS, it means cel-rust has added substring() support.
-        ACTION REQUIRED: Remove our cel.stdlib.substring wrapper and use native version.
-
-        Related upstream issue: https://github.com/cel-rust/cel-rust/issues/200
-        """
-        # This should fail because substring is not available without our wrapper
+    def test_substring_is_undefined_without_the_stdlib(self):
         with pytest.raises(RuntimeError, match="Undefined variable or function.*substring"):
             cel.evaluate('"hello".substring(1, 3)', {})
-
-        # Note: test_upstream_improvements.py::TestStringUtilities::test_substring_not_implemented
-        # also monitors this. When that test starts failing, update both files.
-
-    def test_our_wrapper_still_needed(self):
-        """
-        Verify our wrapper is providing value until upstream implements it.
-
-        This test confirms that:
-        1. Native CEL doesn't have substring
-        2. Our wrapper successfully provides it
-
-        When test_substring_not_in_upstream fails, remove this entire test class.
-        """
-        # Without wrapper - should fail
         with pytest.raises(RuntimeError):
             cel.evaluate('substring("test", 0, 2)', {})
 
-        # With our wrapper - should succeed
+    def test_substring_is_defined_with_the_stdlib(self):
         context = cel.Context()
         add_stdlib_to_context(context)
-        result = cel.evaluate('substring("test", 0, 2)', context)
-        assert result == "te"
+        assert cel.evaluate('substring("test", 0, 2)', context) == "te"
