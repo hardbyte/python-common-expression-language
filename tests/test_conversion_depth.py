@@ -112,6 +112,14 @@ def test_optional_contents_count_towards_the_limit():
             cel.evaluate("true", {"x": value})
 
 
+def test_shared_optional_contents_are_measured_once():
+    # Each level refers to the previous one twice: 2**50 paths, 50 distinct lists.
+    value = cel.OptionalValue.of(1)
+    for _ in range(50):
+        value = cel.OptionalValue.of([value, value])
+    assert value.has_value()
+
+
 @pytest.mark.parametrize("make", [nested_list, nested_dict])
 def test_limit_fits_in_a_small_thread_stack(make):
     results = []
