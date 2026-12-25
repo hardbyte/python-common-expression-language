@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run for the previous one, which would
+# otherwise keep waiting for scarce macOS runners. Other runs are never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Test Python ${{ matrix.python-version }}
@@ -223,9 +229,12 @@ jobs:
     strategy:
       matrix:
         platform:
-          - runner: macos-latest
+          - runner: macos-15-intel
             target: x86_64
-          - runner: macos-15
+          # GitHub often cancels arm64 jobs because no runner is free, so routine
+          # runs cross-compile this wheel on Intel. Releases, and runs started by
+          # hand, build it on arm64, where the smoke test can run it.
+          - runner: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && 'macos-15' || 'macos-15-intel' }}
             target: aarch64
     steps:
       - uses: actions/checkout@v7
@@ -258,7 +267,6 @@ jobs:
       - name: Check ARM64 wheel compatibility
         if: matrix.platform.target == 'aarch64'
         run: |
-          test "$(uname -m)" = arm64
           python - <<'PY'
           import re
           import subprocess
@@ -290,7 +298,7 @@ jobs:
           assert {("cp311", "cp311"), ("cp314", "cp314t")} <= tags, tags
           PY
       - name: Smoke test ARM64 wheels in clean environments
-        if: matrix.platform.target == 'aarch64'
+        if: matrix.platform.target == 'aarch64' && runner.arch == 'ARM64'
         env:
           PYTHON_NORMAL: ${{ steps.python.outputs.python-path }}
           PYTHON_FREE_THREADED: ${{ steps.free-threaded.outputs.python-path }}
