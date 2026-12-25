@@ -109,16 +109,12 @@ class TestOptionalValues:
         assert cel.evaluate("optional.of(null).orValue('default')") is None
         assert cel.evaluate("optional.none().orValue('default')") == "default"
 
-    def test_optional_chaining_not_implemented(self):
-        """
-        Test that optional chaining (?.) is not implemented.
-
-        When this test starts failing, optional chaining has been implemented.
-        """
-        # This currently likely fails with parse error, but when optional chaining
-        # is implemented, it should work
-        with pytest.raises((ValueError, RuntimeError)):
-            cel.evaluate("user?.profile?.name", {"user": {"profile": {"name": "Alice"}}})
+    def test_optional_chaining_uses_cel_syntax(self):
+        """CEL writes optional access as `.?`; the `?.` of other languages is an error."""
+        context = {"user": {"profile": {"name": "Alice"}}}
+        assert cel.evaluate("user.?profile.?name.orValue('')", context) == "Alice"
+        with pytest.raises(ValueError):
+            cel.evaluate("user?.profile?.name", context)
 
     def test_optional_expected_behavior(self):
         """
@@ -417,7 +413,7 @@ def test_upstream_improvements_summary():
         ],
         "Type introspection": ["type() function"],
         "Mixed arithmetic": ["int + uint", "int * uint operations"],
-        "Optional values": ["optional.of()", "optional chaining (?.)"],
+        "Optional values": ["optional.of()"],
         "Map improvements": ["Mixed type arithmetic in map()"],
         "Bytes operations": ["bytes concatenation with +"],
         "Logical operators": ["CEL-compliant behavior verified in cel 0.14.5"],

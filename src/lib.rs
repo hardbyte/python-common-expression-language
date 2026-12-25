@@ -2,6 +2,7 @@ mod context;
 
 use ::cel::common::value::CowVal;
 use ::cel::context::VariableResolver;
+use ::cel::extensions;
 use ::cel::objects::{Key, OptionalValue, TryIntoValue};
 use ::cel::{Context as CelContext, Env, ExecutionError, FunctionContext, Program, Value};
 use log::warn;
@@ -23,7 +24,11 @@ use std::fmt;
 use std::sync::{Arc, LazyLock};
 
 /// The CEL standard-library environment (built-in functions, overloads and
-/// macros), built once and shared across every evaluation.
+/// macros), built once and shared across every parse and evaluation.
+///
+/// It also declares the extensions that work through macros: `cel.bind` and the
+/// two-variable comprehensions. A macro is expanded while parsing, when there is no
+/// `Context` to opt in from, so these are always available.
 ///
 /// `Context::default()` rebuilds `Env::stdlib()` on each call, which re-registers
 /// every built-in overload. Since the standard library never changes, we build it
@@ -31,7 +36,13 @@ use std::sync::{Arc, LazyLock};
 /// `evaluate()` and `Program.execute()` reuse the same environment. User-supplied
 /// variables and functions still live on the per-call `Context`, so this sharing
 /// is safe and has no observable effect beyond being faster.
-static STDLIB_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| Arc::new(Env::stdlib()));
+static STDLIB_ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
+    let mut env = Env::stdlib();
+    env.add_extension(extensions::bindings)
+        .and_then(|()| env.add_extension(extensions::two_var_comprehensions))
+        .expect("the extensions do not clash with the standard library");
+    Arc::new(env)
+});
 
 /// Returns a cheap `Arc` clone of the shared standard-library [`Env`].
 fn stdlib_env() -> Arc<Env> {
@@ -111,8 +122,8 @@ impl PyProgram {
     /// touch.
     ///
     /// Note: names bound by comprehension macros (the ``x`` in
-    /// ``[1, 2].map(x, x * 2)``) are reported as variables, since they appear
-    /// as identifiers in the expression.
+    /// ``[1, 2].map(x, x * 2)``) or by ``cel.bind`` are left out, since the
+    /// context does not supply them.
     ///
     /// Returns:
     ///     A sorted list of referenced variable names.
@@ -297,7 +308,12 @@ const PARSE_DETACH_MIN_LEN: usize = 32;
 /// before control crosses back through PyO3's re-attach guard. Errors are rendered
 /// inside it too.
 fn compile_program(py: Python<'_>, expression: &str) -> PyResult<Program> {
-    let parse = || panic::catch_unwind(|| Program::compile(expression).map_err(|e| e.to_string()));
+    let env = &*STDLIB_ENV;
+    let parse = || {
+        panic::catch_unwind(AssertUnwindSafe(|| {
+            env.compile(expression).map_err(|e| e.to_string())
+        }))
+    };
     let parsed = if expression.len() >= PARSE_DETACH_MIN_LEN {
         py.detach(parse)
     } else {
@@ -494,6 +510,11 @@ struct PyVariableResolver {
 
 impl VariableResolver for PyVariableResolver {
     fn resolve<'b>(&'b self, variable: &str) -> Option<CowVal<'b, 'b>> {
+        // For `a.b.c` CEL looks up the qualified names `a.b.c` and `a.b` before `a`.
+        // The callback is documented to receive plain variable names only.
+        if variable.contains('.') {
+            return None;
+        }
         let value: Value = Python::attach(|py| {
             let result = match self.callback.call1(py, (variable,)) {
                 Ok(r) => r,
@@ -865,14 +886,20 @@ fn map_execution_error_to_python(error: &ExecutionError) -> PyErr {
                 "Function '{function}' error: {message}. Check function arguments and their types."
             ))
         },
-        ExecutionError::NoSuchOverload(_) => {
-            PyTypeError::new_err(
-                "No such overload: the operation is not defined for the given operand types. \
+        ExecutionError::NoSuchOverload(details) => {
+            PyTypeError::new_err(format!(
+                "No such overload: {details}. \
                  CEL does not coerce between types, so common causes are mixing int with uint or \
                  double (1 + 2u, 1 + 2.5), indexing into a string, or calling a function with the \
                  wrong argument types. Convert explicitly with int(x), uint(x), double(x) or \
                  string(x), or check the CEL specification."
-            )
+            ))
+        },
+        ExecutionError::Overflow("negate", operand, _) => {
+            PyOverflowError::new_err(format!(
+                "Arithmetic overflow when negating {}.",
+                cel_value_display(operand)
+            ))
         },
         ExecutionError::Overflow(op, left, right) => {
             PyOverflowError::new_err(format!(
