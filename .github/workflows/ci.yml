@@ -149,6 +149,8 @@ jobs:
             target: s390x
           - runner: ubuntu-latest
             target: ppc64le
+          - runner: ubuntu-latest
+            target: riscv64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
