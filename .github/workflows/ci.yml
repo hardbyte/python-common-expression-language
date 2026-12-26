@@ -231,10 +231,9 @@ jobs:
         platform:
           - runner: macos-15-intel
             target: x86_64
-          # GitHub often cancels arm64 jobs because no runner is free, so routine
-          # runs cross-compile this wheel on Intel. Releases, and runs started by
-          # hand, build it on arm64, where the smoke test can run it.
-          - runner: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && 'macos-15' || 'macos-15-intel' }}
+          # Cross-compiled, because GitHub often cancels arm64 jobs when no runner
+          # is free, and a release needs every wheel. `macos-arm64-smoke` runs it.
+          - runner: macos-15-intel
             target: aarch64
     steps:
       - uses: actions/checkout@v7
@@ -297,8 +296,32 @@ jobs:
                       print(f"{wheel.name}: {name}: {arch}, minos={versions}")
           assert {("cp311", "cp311"), ("cp314", "cp314t")} <= tags, tags
           PY
+      - name: Upload wheels
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheels-macos-${{ matrix.platform.target }}
+          path: dist
+
+  # Not needed by `release`, so a release goes ahead when GitHub has no arm64 runner.
+  macos-arm64-smoke:
+    name: Smoke test on macOS arm64
+    runs-on: macos-15
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [macos]
+    steps:
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-python@v7
+        id: free-threaded
+        with:
+          python-version: '3.14t'
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels-macos-aarch64
+          path: dist
       - name: Smoke test ARM64 wheels in clean environments
-        if: matrix.platform.target == 'aarch64' && runner.arch == 'ARM64'
         env:
           PYTHON_NORMAL: ${{ steps.python.outputs.python-path }}
           PYTHON_FREE_THREADED: ${{ steps.free-threaded.outputs.python-path }}
@@ -313,11 +336,6 @@ jobs:
             test "$("$venv/bin/cel" '1 + 2')" = 3
             "$venv/bin/cel" --version
           done
-      - name: Upload wheels
-        uses: actions/upload-artifact@v7
-        with:
-          name: wheels-macos-${{ matrix.platform.target }}
-          path: dist
 
   sdist:
     runs-on: ubuntu-latest
