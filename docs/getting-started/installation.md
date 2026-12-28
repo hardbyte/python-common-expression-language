@@ -85,7 +85,7 @@ uv run maturin develop
 
 Pre-built wheels are available for:
 
-- **Linux** (glibc): x86_64, x86, aarch64, armv7, ppc64le, s390x
+- **Linux** (glibc): x86_64, x86, aarch64, armv7, ppc64le, s390x, riscv64
 - **macOS**: x86_64, ARM64 (Apple Silicon)
 - **Windows**: x64, x86
 
