@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Pre-built wheels for Linux on RISC-V (`riscv64`)
+  ([#86](https://github.com/hardbyte/python-common-expression-language/pull/86)).
+
 ## [0.11.0] - 2026-12-25
 
 Moves to version 0.16.1 of the `cel` crate, which changes the results of some
